@@ -1309,49 +1309,6 @@
 
       await resolveSinglePlay(pIdx, card, source);
 
-      if (source === 'hand' && state.pendingCaptures.length > 0) {
-        await wait(speedMs(380));
-        const lastPair = state.pendingCaptures[state.pendingCaptures.length - 1];
-        const pairEl = document.querySelector(`#field-area [data-pair-id="pair-${lastPair.targetId}"]`);
-        const fromRect = pairEl ? pairEl.getBoundingClientRect() : getFieldCenterRect();
-
-        document.querySelectorAll('#field-area [data-pair-id]').forEach(el => {
-          el.style.visibility = 'hidden';
-        });
-
-        const capturedAll = state.pendingCaptures.flatMap(pc => pc.cards);
-        await animateMatchAndCapture(pIdx, capturedAll, fromRect);
-
-        state.field = state.field.filter(c => !c.pendingPair);
-        state.pendingCaptures = [];
-        p.captured.push(...capturedAll);
-        renderAll();
-
-        const deki = evaluateDekiyaku(p.captured, false, false);
-        if (deki.length > 0) {
-          await showDekiyakuCutin(p.name, deki, p.captured);
-          state.isAnimating = false;
-          finishRound(pIdx, deki);
-          return;
-        }
-        const confirmedShikoIdx = findConfirmedShikoWinnerIdx();
-        if (confirmedShikoIdx >= 0) {
-          const shikoPlayer = state.players[confirmedShikoIdx];
-          const shikoDeki = [{ name: '四光', kan: 12 }];
-          await showDekiyakuCutin(shikoPlayer.name, shikoDeki, shikoPlayer.captured);
-          state.isAnimating = false;
-          finishRound(confirmedShikoIdx, shikoDeki);
-          return;
-        }
-        const chons = evaluateChon(p.captured);
-        const newChons = chons.filter(name => !p.chonShown.has(name));
-        if (newChons.length > 0) {
-          newChons.forEach(name => p.chonShown.add(name));
-          await showChonCutin(p.name, newChons);
-        }
-        await checkAndShowBrokenTan();
-      }
-
       if (source === 'hand' && state.deck.length > 0) {
         await wait(speedMs(320));
         const drawn = state.deck.pop();
