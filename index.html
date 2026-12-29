@@ -1459,10 +1459,13 @@
       }
 
       const teyakuNotes = [];
+      const isDekiyakuEnd = winnerIdx >= 0 && dekiList.length > 0;
       activeIdxs.forEach(idx => {
         const p = state.players[idx];
         const pts = cardPoints(p.captured);
         p.teyaku.forEach(t => {
+          // 出来役で月が終了したときは素点計算をしないため、点数条件付きの手役（カラス・キンキラ）は不成立
+          if (isDekiyakuEnd && (t.cond === 'under88' || t.cond === 'over88')) return;
           if (t.cond === 'under88' && pts >= 88) return;
           if (t.cond === 'over88' && pts < 88) return;
           let effKan = t.kan;
