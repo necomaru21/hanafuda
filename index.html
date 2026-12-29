@@ -1359,11 +1359,13 @@
           finishRound(confirmedShikoIdx, shikoDeki);
           return;
         }
-        const chons = evaluateChon(p.captured);
-        const newChons = chons.filter(name => !p.chonShown.has(name));
-        if (newChons.length > 0) {
-          newChons.forEach(name => p.chonShown.add(name));
-          await showChonCutin(p.name, newChons);
+        if (p.hand.length > 0) {
+          const chons = evaluateChon(p.captured);
+          const newChons = chons.filter(name => !p.chonShown.has(name));
+          if (newChons.length > 0) {
+            newChons.forEach(name => p.chonShown.add(name));
+            await showChonCutin(p.name, newChons);
+          }
         }
         await checkAndShowBrokenTan();
       }
