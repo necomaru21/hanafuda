@@ -595,6 +595,14 @@
       if (state.phase !== 'declare') return;
       const activePlayers = state.players.filter(p => !p.folded);
       if (activePlayers.length <= 3) {
+        // おりた人の手札を山札に戻してシャッフル（3人で48枚すべて消化できるようにする）
+        state.players.forEach(p => {
+          if (p.folded && p.hand.length > 0) {
+            state.deck.push(...p.hand);
+            p.hand = [];
+          }
+        });
+        state.deck = shuffle(state.deck);
         beginRevealPhase();
         return;
       }
@@ -636,64 +644,14 @@
         renderActionArea(costKan);
       } else {
         setTimeout(() => {
-          const goodCount = p.hand.filter(c => c.type === 'pika' || c.type === 'tane' || (c.type === 'tan' && c.tanColor)).length;
-          const willFold = p.teyaku.length === 0 && goodCount === 0 && Math.random() < 0.25;
-          if (willFold) {
-            applyFold(pIdx, costKan);
-            beginRevealPhase();
-          } else {
-            setLog(`${p.name} (CPU) が「いく」宣言。`);
-            state.declareStep++;
-            processNextDeclare();
+          // ビキ（降りた人）の手札も山札に戻してシャッフル
+          if (biki.hand.length > 0) {
+            state.deck.push(...biki.hand);
+            biki.hand = [];
+            state.deck = shuffle(state.deck);
           }
-        }, 700);
-      }
-    }
-
-    function applyFold(pIdx, costKan) {
-      const p = state.players[pIdx];
-      p.folded = true;
-      const mon = costKan * 6;
-      state.players.forEach((other, idx) => {
-        if (idx === pIdx) {
-          other.mon -= mon * 3;
-          other.preDelta -= mon * 3;
-        } else {
-          other.mon += mon;
-          other.preDelta += mon;
-        }
-      });
-      setLog(`${p.name}が「おりる」（各${costKan}貫支払い）。`);
-      renderAll();
-    }
-
-    function humanDeclare(action) {
-      ensureAudioCtx();
-      if (state.phase !== 'declare') return;
-      const costKan = state.declareStep + 1;
-      document.getElementById('action-area').classList.add('hidden');
-      if (action === 'fold') {
-        applyFold(0, costKan);
-        setTimeout(() => beginRevealPhase(), 650);
-      } else {
-        setLog('あなたが「いく」宣言。');
-        state.declareStep++;
-        processNextDeclare();
-      }
-    }
-
-    // =========================================================================
-    // 6. 手役の公開フェーズ
-    // =========================================================================
-    function beginRevealPhase() {
-      const holders = state.players.filter(p => !p.folded && p.teyaku.length > 0);
-      holders.forEach(p => {
-        p.revealedIds = new Set();
-        p.teyaku.forEach(t => t.revealIds.forEach(id => p.revealedIds.add(id)));
-      });
-
-      if (holders.length === 0) {
-        beginPlayPhase();
+          beginRevealPhase();
+        }, 800);
         return;
       }
 
@@ -787,29 +745,14 @@
       const el = createFlyingCardEl(card, startRect, label);
 
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      el.style.transition = 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1)';
-      el.style.transform = `translate3d(${dest.left}px, ${dest.top}px, 0) scale(1.06)`;
-      setTimeout(() => playCardSound(isMatch ? 'slap_high' : 'slap'), 260);
-      await wait(620);
-      el.remove();
-    }
-
-    async function animateMatchAndCapture(pIdx, cards, fromRect) {
-      const destRect = getPlayerBoxEl(pIdx).getBoundingClientRect();
-      const destLeft = destRect.left + destRect.width / 2 - 28;
-      const destTop = destRect.top + destRect.height / 2 - 45;
-      const el = createFlyingCardEl(cards[0], fromRect, null);
-      el.style.border = '2px solid #facc15';
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
       el.style.transition = 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)';
-      el.style.transform = `translate3d(${destLeft}px, ${destTop}px, 0) scale(0.55)`;
-      await wait(480);
+      el.style.transform = `translate3d(${dest.left}px, ${dest.top}px, 0) scale(1.06)`;
+      setTimeout(() => playCardSound(isMatch ? 'slap_high' : 'slap'), 280);
+      await wait(700);
       el.remove();
     }
 
-    async function playCard(pIdx, card, source) {
-      if (state.isAnimating) return;
-      state.isAnimating = true;
+    async function resolveSinglePlay(pIdx, card, source) {
       const p = state.players[pIdx];
       if (source === 'hand') {
         p.hand = p.hand.filter(c => c.id !== card.id);
@@ -853,19 +796,23 @@
         setLog(`${p.name}が${card.month + 1}月札を合わせました。`);
       }
       renderAll();
+    }
 
-      if (source === 'hand') {
-        await wait(260);
-        if (state.deck.length > 0) {
-          const drawn = state.deck.pop();
-          state.isAnimating = false;
-          await playCard(pIdx, drawn, 'deck');
-          return;
-        }
+    async function playCard(pIdx, card, source) {
+      if (state.isAnimating) return;
+      state.isAnimating = true;
+      const p = state.players[pIdx];
+
+      await resolveSinglePlay(pIdx, card, source);
+
+      if (source === 'hand' && state.deck.length > 0) {
+        await wait(320);
+        const drawn = state.deck.pop();
+        await resolveSinglePlay(pIdx, drawn, 'deck');
       }
 
       if (state.pendingCaptures.length > 0) {
-        await wait(300);
+        await wait(380);
         const lastPair = state.pendingCaptures[state.pendingCaptures.length - 1];
         const pairEl = document.querySelector(`#field-area [data-pair-id="${lastPair.targetId}"]`);
         const fromRect = pairEl ? pairEl.getBoundingClientRect() : getFieldCenterRect();
