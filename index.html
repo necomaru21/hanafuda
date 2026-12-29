@@ -934,8 +934,16 @@
           const sumKan = biki.teyaku.reduce((s, t) => s + t.kan, 0);
           buyMon = Math.round((sumKan * 6) / 2);
           reasonText = `手役：${biki.teyaku.map(t => `${t.name}(${t.kan}貫)`).join('・')}`;
-          // 手役を買ってもらうときは証明のため手札すべてを公開
-          biki.hand.forEach(c => highlightIds.add(c.id));
+          // ビキ（おりて買う）の手役公開ルール：
+          // 三本・手四・喰付・二・二・三・三・三・一 は役成立に関わる札のみ公開
+          // 赤・タン一・十一・ピカ一・カラス・キンキラ（およびゾロ等）はすべて公開
+          const partialOnlyNames = new Set(['三本', '手四', '喰付', '二・二・三', '三・三・一']);
+          const needsAllReveal = biki.teyaku.some(t => !partialOnlyNames.has(t.name));
+          if (needsAllReveal) {
+            biki.hand.forEach(c => highlightIds.add(c.id));
+          } else {
+            biki.teyaku.forEach(t => (t.revealIds || []).forEach(id => highlightIds.add(id)));
+          }
         } else if (valueCards.length >= 2) {
           buyMon = valueCards.length * 3;
           reasonText = `光・赤短・青短が${valueCards.length}枚`;
