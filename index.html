@@ -826,6 +826,12 @@
         results.push({ name: `ゾロ(${z.name})`, kan: z.kan, revealIds: revIds });
       });
 
+      // 手役が重複した場合は最も高い貫数の1つのみ採用（同点なら条件なしを優先）
+      if (results.length > 1) {
+        results.sort((a, b) => (b.kan - a.kan) || ((a.cond ? 1 : 0) - (b.cond ? 1 : 0)));
+        return [results[0]];
+      }
+
       return results;
     }
 
