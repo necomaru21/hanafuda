@@ -844,13 +844,27 @@
         if (sweepAll) {
           const allCards = [card, ...matches];
           const matchIds = new Set(matches.map(m => m.id));
-          state.field = state.field.filter(c => !matchIds.has(c.id));
-          state.field.push({ id: `pair-${target.id}`, pendingPair: [target, card] });
+          const firstIdx = state.field.findIndex(c => c.id === target.id);
+          const pairObj = { id: `pair-${target.id}`, pendingPair: [target, card] };
+          const nextField = [];
+          state.field.forEach((c, i) => {
+            if (i === firstIdx) {
+              nextField.push(pairObj);
+            } else if (!matchIds.has(c.id)) {
+              nextField.push(c);
+            }
+          });
+          state.field = nextField;
           state.pendingCaptures.push({ targetId: target.id, cards: allCards });
           setLog(`${p.name}が${MONTHS[card.month]}の札4枚をまとめて取りました！`);
         } else {
-          state.field = state.field.filter(c => c.id !== target.id);
-          state.field.push({ id: `pair-${target.id}`, pendingPair: [target, card] });
+          const targetIdx = state.field.findIndex(c => c.id === target.id);
+          const pairObj = { id: `pair-${target.id}`, pendingPair: [target, card] };
+          if (targetIdx >= 0) {
+            state.field[targetIdx] = pairObj;
+          } else {
+            state.field.push(pairObj);
+          }
           state.pendingCaptures.push({ targetId: target.id, cards: [target, card] });
           setLog(`${p.name}が${MONTHS[card.month]}の札を合わせました。`);
         }
@@ -896,15 +910,20 @@
       if (state.pendingCaptures.length > 0) {
         await wait(380);
         const lastPair = state.pendingCaptures[state.pendingCaptures.length - 1];
-        const pairEl = document.querySelector(`#field-area [data-pair-id="${lastPair.targetId}"]`);
+        const pairEl = document.querySelector(`#field-area [data-pair-id="pair-${lastPair.targetId}"]`);
         const fromRect = pairEl ? pairEl.getBoundingClientRect() : getFieldCenterRect();
 
+        // アニメーション中は元の位置の隙間を詰めないよう非表示にするだけ
+        document.querySelectorAll('#field-area [data-pair-id]').forEach(el => {
+          el.style.visibility = 'hidden';
+        });
+
         const capturedAll = state.pendingCaptures.flatMap(pc => pc.cards);
+        await animateMatchAndCapture(pIdx, capturedAll, fromRect);
+
+        // アニメーション完了後に場札から取り除いて隙間を詰める
         state.field = state.field.filter(c => !c.pendingPair);
         state.pendingCaptures = [];
-        renderAll();
-
-        await animateMatchAndCapture(pIdx, capturedAll, fromRect);
         p.captured.push(...capturedAll);
         renderAll();
 
