@@ -1969,6 +1969,8 @@
         }
         myHandEl.appendChild(el);
       });
+
+      saveGameState();
     }
 
     function renderActionArea(costKan) {
@@ -2046,8 +2048,97 @@
       overlay.classList.add('hidden');
     }
 
+    // =========================================================================
+    // 10. 自動保存・再開（localStorage）
+    // =========================================================================
+    const SAVE_KEY = 'hanafuda88_save_v1';
+
+    function saveGameState() {
+      try {
+        if (state.phase === 'init' || state.phase === 'gameEnd') return;
+        const payload = {
+          ...state,
+          isAnimating: false,
+          brokenShown: Array.from(state.brokenShown || []),
+          players: state.players.map(p => ({
+            ...p,
+            revealedIds: Array.from(p.revealedIds || []),
+            chonShown: Array.from(p.chonShown || []),
+          })),
+        };
+        localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+      } catch (err) {
+        console.warn('自動保存に失敗しました:', err);
+      }
+    }
+
+    function hasSavedGame() {
+      try {
+        return !!localStorage.getItem(SAVE_KEY);
+      } catch {
+        return false;
+      }
+    }
+
+    function clearSavedGame() {
+      try {
+        localStorage.removeItem(SAVE_KEY);
+      } catch {
+        // 無視
+      }
+    }
+
+    function loadGameState() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return false;
+        const data = JSON.parse(raw);
+        if (!data || !Array.isArray(data.players) || data.players.length !== 4) return false;
+
+        Object.assign(state, data);
+        state.isAnimating = false;
+        state.brokenShown = new Set(Array.isArray(data.brokenShown) ? data.brokenShown : []);
+        state.players = data.players.map(p => ({
+          ...p,
+          revealedIds: new Set(Array.isArray(p.revealedIds) ? p.revealedIds : []),
+          chonShown: new Set(Array.isArray(p.chonShown) ? p.chonShown : []),
+        }));
+        return true;
+      } catch (err) {
+        console.warn('保存データの読み込みに失敗しました:', err);
+        return false;
+      }
+    }
+
+    function resumeFromTitle() {
+      ensureAudioCtx();
+      if (!loadGameState()) {
+        startFromTitle();
+        return;
+      }
+      closeModal();
+      renderAll();
+
+      if (state.phase === 'declare') {
+        setLog(`${state.monthNum}月：対局を再開しました。`);
+        processNextDeclare();
+      } else if (state.phase === 'reveal') {
+        beginRevealPhase();
+      } else if (state.phase === 'play') {
+        setLog(`${state.players[state.turnIdx].name}の手番です。`);
+        runTurnIfCpu();
+      } else if (state.phase === 'roundEnd') {
+        startMonth();
+      }
+    }
+
     function showTitleModal() {
       const modal = document.getElementById('modal-content');
+      const resumeBtn = hasSavedGame()
+        ? `<button onclick="resumeFromTitle()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-white font-extrabold text-base shadow-lg active:scale-[0.98] transition">
+            続きから再開する
+          </button>`
+        : '';
       modal.innerHTML = `
         <div class="text-center py-8 space-y-6">
           <div>
@@ -2055,9 +2146,12 @@
             <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">ver.1.2</p>
             <p class="text-[10px] text-amber-200/80 mt-1">監修：花札を広める会</p>
           </div>
-          <button onclick="startFromTitle()" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-base shadow-lg active:scale-[0.98] transition">
-            はじめる
-          </button>
+          <div class="space-y-2.5">
+            ${resumeBtn}
+            <button onclick="startFromTitle()" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-base shadow-lg active:scale-[0.98] transition">
+              ${hasSavedGame() ? '最初から遊ぶ' : 'はじめる'}
+            </button>
+          </div>
         </div>
       `;
       document.getElementById('modal-overlay').classList.remove('hidden');
@@ -2065,6 +2159,7 @@
 
     function startFromTitle() {
       ensureAudioCtx();
+      clearSavedGame();
       const me = state.players[0];
       const cpus = shuffle(state.players.slice(1));
       state.players = [me, ...cpus];
