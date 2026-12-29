@@ -716,10 +716,10 @@
       brokenShown: new Set(),
       isAnimating: false,
       players: [
-        { name: 'あなた', isCpu: false, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, buyCount: 0, buyMon: 0 } },
-        { name: '太郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, buyCount: 0, buyMon: 0 } },
-        { name: '次郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, buyCount: 0, buyMon: 0 } },
-        { name: '花子', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, buyCount: 0, buyMon: 0 } },
+        { name: 'あなた', isCpu: false, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, dekiyakuCount: 0, dekiyakuMon: 0, buyCount: 0, buyMon: 0 } },
+        { name: '太郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, dekiyakuCount: 0, dekiyakuMon: 0, buyCount: 0, buyMon: 0 } },
+        { name: '次郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, dekiyakuCount: 0, dekiyakuMon: 0, buyCount: 0, buyMon: 0 } },
+        { name: '花子', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, dekiyakuCount: 0, dekiyakuMon: 0, buyCount: 0, buyMon: 0 } },
       ],
     };
 
@@ -1425,13 +1425,16 @@
         const winKan = dekiList.reduce((s, d) => s + d.kan, 0);
         const winMon = winKan * 6;
         headerMsg = `${state.players[winnerIdx].name}が「${dekiList.map(d => d.name).join('・')}」(${winKan}貫)！`;
+        state.players[winnerIdx].stats.dekiyakuCount = (state.players[winnerIdx].stats.dekiyakuCount || 0) + 1;
         activeIdxs.forEach(idx => {
           if (idx === winnerIdx) {
             baseDeltas[idx] += winMon * 2;
             roundDeltas[idx] += winMon * 2;
+            state.players[idx].stats.dekiyakuMon = (state.players[idx].stats.dekiyakuMon || 0) + winMon * 2;
           } else {
             baseDeltas[idx] -= winMon;
             roundDeltas[idx] -= winMon;
+            state.players[idx].stats.dekiyakuMon = (state.players[idx].stats.dekiyakuMon || 0) - winMon;
           }
         });
       } else {
@@ -1589,6 +1592,14 @@
         ${fixedNames.map(n => `<td class="py-1 px-1 text-right whitespace-nowrap">${formatMon(pByName[n].stats.teyakuMon)}</td>`).join('')}
       </tr>
       <tr class="border-b border-white/10 bg-black/20">
+        <td class="py-1 pr-1 font-bold text-amber-200 whitespace-nowrap">出来役の回数</td>
+        ${fixedNames.map(n => `<td class="py-1 px-1 text-right font-bold whitespace-nowrap">${pByName[n].stats.dekiyakuCount || 0}回</td>`).join('')}
+      </tr>
+      <tr class="border-b border-white/10 bg-black/20">
+        <td class="py-1 pr-1 font-bold text-amber-200 whitespace-nowrap">出来役収支</td>
+        ${fixedNames.map(n => `<td class="py-1 px-1 text-right whitespace-nowrap">${formatMon(pByName[n].stats.dekiyakuMon || 0)}</td>`).join('')}
+      </tr>
+      <tr class="border-b border-white/10 bg-black/20">
         <td class="py-1 pr-1 font-bold text-amber-200 whitespace-nowrap">買わせた回数</td>
         ${fixedNames.map(n => `<td class="py-1 px-1 text-right font-bold whitespace-nowrap">${pByName[n].stats.buyCount}回</td>`).join('')}
       </tr>
@@ -1625,6 +1636,8 @@
       lines.push(['勝利回数', ...fixedNames.map(n => `${pByName[n].stats.winCount || 0}回`)].join(','));
       lines.push(['手役の回数', ...fixedNames.map(n => `${pByName[n].stats.teyakuCount}回`)].join(','));
       lines.push(['手役による収支', ...fixedNames.map(n => formatMon(pByName[n].stats.teyakuMon))].join(','));
+      lines.push(['出来役の回数', ...fixedNames.map(n => `${pByName[n].stats.dekiyakuCount || 0}回`)].join(','));
+      lines.push(['出来役による収支', ...fixedNames.map(n => formatMon(pByName[n].stats.dekiyakuMon || 0))].join(','));
       lines.push(['手札を買わせた回数', ...fixedNames.map(n => `${pByName[n].stats.buyCount}回`)].join(','));
       lines.push(['手札の売り買いの収支', ...fixedNames.map(n => formatMon(pByName[n].stats.buyMon))].join(','));
 
