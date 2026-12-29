@@ -21,7 +21,8 @@
       -webkit-tap-highlight-color: transparent;
     }
     .table-felt {
-      background: radial-gradient(circle at 50% 35%, #235942 0%, #143628 70%, #0d241b 100%);
+      background: var(--felt-bg, radial-gradient(circle at 50% 35%, #235942 0%, #143628 70%, #0d241b 100%));
+      transition: background 0.8s ease;
     }
     .hana-card {
       width: var(--card-w);
@@ -98,6 +99,15 @@
       border: 1px solid #6b4e31;
       flex-shrink: 0;
     }
+    .cpu-hand-back.sideways {
+      width: 26px;
+      height: 9px;
+      align-self: center;
+    }
+    .hana-card.card-back.sideways {
+      transform: scale(0.8) rotate(90deg) !important;
+      margin: -6px 8px !important;
+    }
     .pending-pair-slot {
       position: relative;
       width: calc(var(--card-w) + 6px);
@@ -155,6 +165,7 @@
   <header class="flex items-center justify-between px-3 py-2 bg-black/35 border-b border-amber-200/20">
     <div class="flex items-center gap-2">
       <span id="month-badge" class="px-2 py-0.5 rounded bg-amber-500 text-stone-950 font-bold text-xs">1月</span>
+      <span id="pot-badge" class="px-1.5 py-0.5 rounded bg-stone-800/80 border border-amber-300/30 text-[10px] font-bold text-amber-200">場0文</span>
       <span class="text-xs text-amber-100/90 font-semibold">六高ルール 八八</span>
     </div>
     <div class="flex items-center gap-1.5">
@@ -181,7 +192,8 @@
   <main class="flex-1 flex flex-col justify-center px-2 py-2 gap-2 w-full max-w-lg mx-auto">
     <div class="flex items-center gap-2">
       <!-- 山札 -->
-      <div id="deck-box" class="flex flex-col items-center justify-center shrink-0">
+      <div id="deck-box" class="relative flex flex-col items-center justify-center shrink-0">
+        <div id="deck-drawn-preview" class="hidden absolute -top-[108px] left-1/2 -translate-x-1/2 z-20 flex flex-col items-center pointer-events-none"></div>
         <div class="hana-card card-back flex flex-col items-center justify-center text-amber-100">
           <span class="text-[10px] opacity-80">山札</span>
           <span id="deck-count" class="text-lg font-extrabold leading-tight">14</span>
@@ -304,6 +316,21 @@
     // 2. マスタデータ（48枚・4×12スプライト座標）
     // =========================================================================
     const MONTHS = ['松', '梅', '桜', '藤', '菖蒲', '牡丹', '萩', '芒', '菊', '紅葉', '柳', '桐'];
+    // 各月の花をイメージした和風テーブルカラー（伝統色ベースの落ち着いたグラデーション）
+    const MONTH_THEMES = [
+      'radial-gradient(circle at 50% 35%, #235942 0%, #143628 70%, #0d241b 100%)', // 1月 松（松葉色）
+      'radial-gradient(circle at 50% 35%, #6b2d3c 0%, #421822 70%, #260d13 100%)', // 2月 梅（紅梅・臙脂）
+      'radial-gradient(circle at 50% 35%, #6e3b4e 0%, #42202d 70%, #241018 100%)', // 3月 桜（蘇芳・暗桃）
+      'radial-gradient(circle at 50% 35%, #4b3a69 0%, #2c2042 70%, #181126 100%)', // 4月 藤（藤紫・滅紫）
+      'radial-gradient(circle at 50% 35%, #2c3e6b 0%, #182545 70%, #0c1429 100%)', // 5月 菖蒲（杜若・勝色）
+      'radial-gradient(circle at 50% 35%, #6e2642 0%, #451427 70%, #260a15 100%)', // 6月 牡丹（深蘇芳）
+      'radial-gradient(circle at 50% 35%, #5c3a4f 0%, #38202f 70%, #1f101a 100%)', // 7月 萩（葡萄色）
+      'radial-gradient(circle at 50% 35%, #6b5626 0%, #423414 70%, #241c09 100%)', // 8月 芒（黄金・暗茶）
+      'radial-gradient(circle at 50% 35%, #734b1e 0%, #472c0f 70%, #261606 100%)', // 9月 菊（朽葉・琥珀）
+      'radial-gradient(circle at 50% 35%, #752c22 0%, #4a1811 70%, #290b07 100%)', // 10月 紅葉（海老茶）
+      'radial-gradient(circle at 50% 35%, #1e4b52 0%, #102e33 70%, #081a1d 100%)', // 11月 柳（藍・鉄紺）
+      'radial-gradient(circle at 50% 35%, #3a3245 0%, #211c29 70%, #120f17 100%)', // 12月 桐（紫紺・墨）
+    ];
     let spriteFailed = false;
     (function checkSprite() {
       const img = new Image();
@@ -407,6 +434,8 @@
     const state = {
       monthNum: 1,
       oyaIdx: 0,
+      potMon: 0, // 放り込みの場銭（文）
+      preNotes: [], // 事前の内訳ログ（放り込み・おりる・買う）
       phase: 'init', // 'declare' | 'reveal' | 'play' | 'roundEnd' | 'gameEnd'
       turnIdx: 0,
       declareOrder: [],
@@ -416,10 +445,10 @@
       pendingCaptures: [],
       isAnimating: false,
       players: [
-        { name: 'あなた', isCpu: false, mon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
-        { name: '太郎', isCpu: true, mon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
-        { name: '次郎', isCpu: true, mon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
-        { name: '花子', isCpu: true, mon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
+        { name: 'あなた', isCpu: false, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
+        { name: '太郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
+        { name: '次郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
+        { name: '花子', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
       ],
     };
 
@@ -465,6 +494,13 @@
       const allIds = hand.map(c => c.id);
       const kasuIds = kasu.map(c => c.id);
 
+      // 通常のカスを優先し、足りない分だけ雨（柳）のカス扱い札で補うヘルパー
+      const pickKasu = (count) => {
+        const normalKasu = kasu.filter(c => c.type === 'kasu');
+        const willowKasu = kasu.filter(c => c.type !== 'kasu');
+        return [...normalKasu, ...willowKasu].slice(0, count);
+      };
+
       if (kasu.length === 7) {
         results.push({ name: 'カラス', kan: 5, cond: 'under88', revealIds: allIds });
       } else if (pika.length === 1 && kasu.length === 6) {
@@ -474,7 +510,9 @@
       } else if (tan.length === 1 && kasu.length === 6) {
         results.push({ name: 'タン一', kan: 4, revealIds: kasuIds });
       } else if (tan.length >= 2 && tan.length + kasu.length === 7) {
-        results.push({ name: '赤', kan: 3, revealIds: kasuIds });
+        // 赤（タン2枚以上＋残りカス ※タンは非公開、通常のカス優先で5枚を公開）
+        const revealCards = pickKasu(Math.min(5, kasu.length));
+        results.push({ name: '赤', kan: 3, revealIds: revealCards.map(c => c.id) });
       }
 
       if (realKasuCount === 0) {
@@ -547,8 +585,10 @@
       state.field = [];
       state.pendingCaptures = [];
       state.isAnimating = false;
+      state.preNotes = [];
 
       state.players.forEach(p => {
+        p.startMon = p.mon;
         p.hand = [];
         p.captured = [];
         p.folded = false;
@@ -573,6 +613,23 @@
         state.field.push(state.deck.pop());
       }
 
+      // 放り込み：1〜6月は親が1文を場に寄付、7〜12月は親が1文を回収
+      const oya = state.players[state.oyaIdx];
+      let potMsg = '';
+      if (state.monthNum <= 6) {
+        oya.mon -= 1;
+        oya.preDelta -= 1;
+        state.potMon += 1;
+        potMsg = `（放り込み：親が1文寄付→場${state.potMon}文）`;
+        state.preNotes.push(`放り込み：${oya.name} 1文寄付（場${state.potMon}文）`);
+      } else if (state.potMon > 0) {
+        oya.mon += 1;
+        oya.preDelta += 1;
+        state.potMon -= 1;
+        potMsg = `（放り込み：親が1文回収→場${state.potMon}文）`;
+        state.preNotes.push(`放り込み：${oya.name} 1文回収（場${state.potMon}文）`);
+      }
+
       // 手役判定
       state.players.forEach(p => {
         p.hand.sort((a, b) => a.month - b.month || a.col - b.col);
@@ -581,7 +638,7 @@
       });
 
       renderAll();
-      setLog(`${state.monthNum}月：親は${state.players[state.oyaIdx].name}です。`);
+      setLog(`${state.monthNum}月：親は${oya.name}です。${potMsg}`);
       for (let i = 0; i < 4; i++) {
         setTimeout(() => playCardSound('deal'), i * 70);
       }
@@ -620,26 +677,59 @@
         const payList = state.declareOrder.slice(0, 3);
         const valueCards = biki.hand.filter(c => c.type === 'pika' || (c.type === 'tan' && (c.tanColor === 'red' || c.tanColor === 'blue')));
         let buyMon = 0;
+        let reasonText = '';
+        let highlightIds = new Set();
+
         if (biki.teyaku.length > 0) {
           const sumKan = biki.teyaku.reduce((s, t) => s + t.kan, 0);
           buyMon = Math.round((sumKan * 6) / 2);
+          reasonText = `手役：${biki.teyaku.map(t => `${t.name}(${t.kan}貫)`).join('・')}`;
+          biki.teyaku.forEach(t => {
+            (t.revealIds || []).forEach(id => highlightIds.add(id));
+          });
         } else if (valueCards.length >= 2) {
           buyMon = valueCards.length * 3;
+          reasonText = `光・赤短・青短が${valueCards.length}枚`;
+          valueCards.forEach(c => highlightIds.add(c.id));
         }
+
         if (buyMon > 0) {
-          const each = Math.round(buyMon / 3);
+          const each = buyMon; // ルールの価格は1人あたりの支払い
+          const totalBuy = each * 3;
           payList.forEach(idx => {
             state.players[idx].mon -= each;
             state.players[idx].preDelta -= each;
             biki.mon += each;
             biki.preDelta += each;
           });
-          setLog(`${biki.name}が「買う」(${formatAbsMon(buyMon)})。`);
+          setLog(`${biki.name}が「買う」(各${formatAbsMon(each)} / 合計${formatAbsMon(totalBuy)})。`);
+          state.preNotes.push(`買い：${biki.name}（各${formatAbsMon(each)}・計${formatAbsMon(totalBuy)}）`);
+
+          // 山札へ戻す前に値付けに関係する札をモーダルで表示
+          const modal = document.getElementById('modal-content');
+          let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${biki.name}：「買う」</h2>
+            <p class="text-xs text-center text-emerald-200 font-bold mb-2">${reasonText}（各${formatAbsMon(each)}支払い / 計${formatAbsMon(totalBuy)}）</p>
+            <p class="text-[11px] text-center text-amber-100/80 mb-3">以下の公開札を含む手札は山札に混ぜられます。</p>
+            <div class="bg-black/30 rounded-xl p-2 border border-amber-200/20 flex flex-wrap gap-1 justify-center mb-3">`;
+          biki.hand.forEach(c => {
+            if (highlightIds.has(c.id)) {
+              html += `<div class="hana-card revealed-card ${spriteFailed ? 'card-fallback' : ''}" style="transform:scale(0.8); margin:-6px; ${cardPosStyle(c)}"></div>`;
+            } else {
+              html += `<div class="hana-card card-back" style="transform:scale(0.8); margin:-6px;"></div>`;
+            }
+          });
+          html += `</div>
+            <button onclick="closeModal(); finishBikiAndReveal();" class="w-full py-2 rounded-xl bg-amber-400 text-stone-950 font-extrabold text-sm">確認して次へ</button>`;
+          modal.innerHTML = html;
+          document.getElementById('modal-overlay').classList.remove('hidden');
+          renderAll();
+          return;
         } else {
           setLog(`${biki.name}は「タダ」でおりました。`);
+          state.preNotes.push(`タダおり：${biki.name}`);
+          finishBikiAndReveal();
+          return;
         }
-        setTimeout(() => beginRevealPhase(), 800);
-        return;
       }
 
       const pIdx = state.declareOrder[state.declareStep];
@@ -665,6 +755,7 @@
               }
             });
             setLog(`${p.name}が「おりる」（各${costKan}貫支払い）。`);
+            state.preNotes.push(`おりる：${p.name}（各${costKan}貫支払い）`);
           } else {
             setLog(`${p.name}が「いく」。`);
           }
@@ -693,12 +784,25 @@
           }
         });
         setLog(`${p.name}が「おりる」（各${costKan}貫支払い）。`);
+        state.preNotes.push(`おりる：${p.name}（各${costKan}貫支払い）`);
       } else {
         setLog(`${p.name}が「いく」。`);
       }
       state.declareStep++;
       renderAll();
       processNextDeclare();
+    }
+
+    function finishBikiAndReveal() {
+      // おりた人（ビキを含む）の手札を山札に戻してシャッフル
+      state.players.forEach(p => {
+        if (p.folded && p.hand.length > 0) {
+          state.deck.push(...p.hand);
+          p.hand = [];
+        }
+      });
+      state.deck = shuffle(state.deck);
+      beginRevealPhase();
     }
 
     function beginRevealPhase() {
@@ -720,15 +824,17 @@
       let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-3">手役の公開</h2>`;
       holders.forEach(p => {
         const tNames = p.teyaku.map(t => `${t.name}(${t.kan}貫)`).join('・');
+        const orderedHand = getTeyakuDisplayOrder(p);
+        const isTanIchi = p.teyaku.some(t => t.name === 'タン一');
         html += `<div class="mb-3 bg-black/30 rounded-xl p-2 border border-amber-200/20">
           <div class="text-xs font-bold text-amber-200 mb-1.5">${p.name}：${tNames}</div>
-          <div class="flex flex-wrap gap-1 justify-center">`;
-        p.hand.forEach(c => {
+          <div class="flex flex-wrap gap-1 justify-center items-center">`;
+        orderedHand.forEach(c => {
           const isRev = p.revealedIds.has(c.id);
           if (isRev) {
             html += `<div class="hana-card revealed-card ${spriteFailed ? 'card-fallback' : ''}" style="transform:scale(0.8); margin:-6px; ${cardPosStyle(c)}"></div>`;
           } else {
-            html += `<div class="hana-card card-back" style="transform:scale(0.8); margin:-6px;"></div>`;
+            html += `<div class="hana-card card-back ${isTanIchi ? 'sideways' : ''}" style="transform:scale(0.8); margin:-6px;"></div>`;
           }
         });
         html += `</div></div>`;
@@ -737,6 +843,25 @@
       modal.innerHTML = html;
       document.getElementById('modal-overlay').classList.remove('hidden');
       renderAll();
+    }
+
+    // タン一・十一・ピカ一の伏せ札の配置作法、および伏せ札の月順予測を防ぐ並び替え
+    function getTeyakuDisplayOrder(p) {
+      const names = (p.teyaku || []).map(t => t.name);
+      const isPikaIchi = names.includes('ピカ一');
+      const rev = p.hand.filter(c => p.revealedIds && p.revealedIds.has(c.id));
+      const hidden = p.hand.filter(c => !p.revealedIds || !p.revealedIds.has(c.id));
+
+      if (rev.length === 0) return p.hand;
+
+      // ピカ一：伏せ札1枚を真ん中に配置
+      if (isPikaIchi && hidden.length === 1) {
+        const mid = Math.floor(rev.length / 2);
+        return [...rev.slice(0, mid), hidden[0], ...rev.slice(mid)];
+      }
+
+      // それ以外（三本・赤・タン一・十一・喰付・手四など）：公開札を左に寄せ、伏せ札を右側にまとめる
+      return [...rev, ...hidden];
     }
 
     function beginPlayPhase() {
@@ -827,7 +952,7 @@
         target = matches[0];
         sweepAll = true;
       } else if (matches.length === 2 && !p.isCpu) {
-        target = await promptChooseFieldCard(matches);
+        target = await promptChooseFieldCard(matches, card, source);
       } else if (matches.length > 0) {
         target = matches.reduce((best, cur) => cur.points > best.points ? cur : best, matches[0]);
       }
@@ -900,6 +1025,33 @@
       const p = state.players[pIdx];
 
       await resolveSinglePlay(pIdx, card, source);
+
+      // 手札で取り札が発生した場合、山札を引く前に回収して出来役を判定する
+      if (source === 'hand' && state.pendingCaptures.length > 0) {
+        await wait(380);
+        const lastPair = state.pendingCaptures[state.pendingCaptures.length - 1];
+        const pairEl = document.querySelector(`#field-area [data-pair-id="pair-${lastPair.targetId}"]`);
+        const fromRect = pairEl ? pairEl.getBoundingClientRect() : getFieldCenterRect();
+
+        document.querySelectorAll('#field-area [data-pair-id]').forEach(el => {
+          el.style.visibility = 'hidden';
+        });
+
+        const capturedAll = state.pendingCaptures.flatMap(pc => pc.cards);
+        await animateMatchAndCapture(pIdx, capturedAll, fromRect);
+
+        state.field = state.field.filter(c => !c.pendingPair);
+        state.pendingCaptures = [];
+        p.captured.push(...capturedAll);
+        renderAll();
+
+        const deki = evaluateDekiyaku(p.captured, false, false);
+        if (deki.length > 0) {
+          state.isAnimating = false;
+          finishRound(pIdx, deki);
+          return;
+        }
+      }
 
       if (source === 'hand' && state.deck.length > 0) {
         await wait(320);
@@ -982,6 +1134,8 @@
       }
 
       const roundDeltas = [0, 0, 0, 0];
+      const baseDeltas = [0, 0, 0, 0];
+      const teyakuDeltas = [0, 0, 0, 0];
       let headerMsg = '';
 
       if (winnerIdx >= 0 && dekiList.length > 0) {
@@ -990,8 +1144,10 @@
         headerMsg = `${state.players[winnerIdx].name}が「${dekiList.map(d => d.name).join('・')}」(${winKan}貫)！`;
         activeIdxs.forEach(idx => {
           if (idx === winnerIdx) {
+            baseDeltas[idx] += winMon * 2;
             roundDeltas[idx] += winMon * 2;
           } else {
+            baseDeltas[idx] -= winMon;
             roundDeltas[idx] -= winMon;
           }
         });
@@ -999,6 +1155,7 @@
         headerMsg = '88点基準で精算';
         activeIdxs.forEach(idx => {
           const pts = cardPoints(state.players[idx].captured);
+          baseDeltas[idx] += (pts - 88);
           roundDeltas[idx] += (pts - 88);
         });
       }
@@ -1010,12 +1167,27 @@
         p.teyaku.forEach(t => {
           if (t.cond === 'under88' && pts >= 88) return;
           if (t.cond === 'over88' && pts < 88) return;
-          const mon = t.kan * 6;
+          let effKan = t.kan;
+          let label = t.name;
+          // 飛び込み：手役に「三本」があり、4枚目の同月札を取っていたら+1貫
+          if (t.name === '三本' && t.month !== undefined) {
+            const countSame = p.captured.filter(c => c.month === t.month).length;
+            if (countSame === 4) {
+              effKan += 1;
+              label = `三本・飛び込み`;
+            }
+          }
+          const mon = effKan * 6;
           activeIdxs.forEach(other => {
-            if (other === idx) roundDeltas[other] += mon * 2;
-            else roundDeltas[other] -= mon;
+            if (other === idx) {
+              teyakuDeltas[other] += mon * 2;
+              roundDeltas[other] += mon * 2;
+            } else {
+              teyakuDeltas[other] -= mon;
+              roundDeltas[other] -= mon;
+            }
           });
-          teyakuNotes.push(`${p.name}:${t.name}(+${t.kan}貫)`);
+          teyakuNotes.push(`${p.name}:${label}(+${effKan}貫)`);
         });
       });
 
@@ -1033,20 +1205,37 @@
       const modal = document.getElementById('modal-content');
       let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${state.monthNum}月 精算</h2>
         <p class="text-xs text-center text-emerald-200 font-bold mb-3">${headerMsg}</p>
-        <div class="space-y-1.5 text-xs">`;
+        <div class="overflow-x-auto">
+          <table class="w-full text-[11px] border-collapse">
+            <thead>
+              <tr class="border-b border-amber-200/30 text-amber-200/90">
+                <th class="text-left py-1 pr-1 font-bold">名前</th>
+                <th class="text-right py-1 px-1 font-bold">事前</th>
+                <th class="text-right py-1 px-1 font-bold">手役</th>
+                <th class="text-right py-1 px-1 font-bold">素点/役</th>
+                <th class="text-right py-1 pl-1 font-bold">計 → 持金</th>
+              </tr>
+            </thead>
+            <tbody>`;
       state.players.forEach((p, idx) => {
         const pts = cardPoints(p.captured);
         const totalRound = p.preDelta + roundDeltas[idx];
-        const preStr = p.preDelta !== 0 ? ` <span class="text-[10px] text-amber-200/80">(事前:${formatMon(p.preDelta)})</span>` : '';
-        html += `<div class="flex items-center justify-between border-b border-white/10 pb-1">
-          <span>${p.name} (${pts}点)${preStr}</span>
-          <span>${formatMon(totalRound)} → <b>${formatAbsMon(p.mon)}</b></span>
-        </div>`;
+        html += `<tr class="border-b border-white/10">
+          <td class="py-1.5 pr-1 font-semibold whitespace-nowrap">${p.name}<span class="block text-[9px] text-amber-200/75 font-normal">${formatAbsMon(p.startMon)}</span></td>
+          <td class="py-1.5 px-1 text-right whitespace-nowrap">${formatMon(p.preDelta)}</td>
+          <td class="py-1.5 px-1 text-right whitespace-nowrap">${formatMon(teyakuDeltas[idx])}</td>
+          <td class="py-1.5 px-1 text-right whitespace-nowrap">${formatMon(baseDeltas[idx])}<span class="block text-[9px] text-emerald-200/80 font-normal">${pts}点</span></td>
+          <td class="py-1.5 pl-1 text-right whitespace-nowrap"><span class="${totalRound > 0 ? 'text-emerald-300' : totalRound < 0 ? 'text-rose-300' : ''}">${formatMon(totalRound)}</span><span class="block font-bold text-amber-200">${formatAbsMon(p.mon)}</span></td>
+        </tr>`;
       });
-      if (teyakuNotes.length > 0) {
-        html += `<div class="text-[10px] text-amber-200 pt-1">手役：${teyakuNotes.join(' / ')}</div>`;
+      html += `</tbody></table></div>`;
+      if (state.preNotes.length > 0) {
+        html += `<div class="text-[10px] text-amber-100/90 pt-2">事前内訳：${state.preNotes.join(' / ')}</div>`;
       }
-      html += `<div class="text-[10px] text-right text-emerald-200/70 pt-1">合計点数: ${totalPts}点</div></div>`;
+      if (teyakuNotes.length > 0) {
+        html += `<div class="text-[10px] text-amber-200 pt-1">手役内訳：${teyakuNotes.join(' / ')}</div>`;
+      }
+      html += `<div class="text-[10px] text-right text-emerald-200/70 pt-1">合計点数: ${totalPts}点</div>`;
 
       state.oyaIdx = nextOya;
       if (state.monthNum >= 12) {
@@ -1089,28 +1278,49 @@
       });
     }
 
-    function promptChooseFieldCard(matches) {
+    function promptChooseFieldCard(matches, drawnCard = null, source = 'hand') {
       return new Promise(resolve => {
-        const modal = document.getElementById('modal-content');
-        let html = `<h2 class="text-sm font-extrabold text-amber-300 text-center mb-3">どちらの札を取りますか？</h2>
-          <div class="flex items-center justify-center gap-4 py-2">`;
-        matches.forEach((c, i) => {
-          const typeLabel = c.type === 'pika' ? '光(20点)' : c.type === 'tane' ? 'タネ(10点)' : c.type === 'tan' ? 'タン(5点)' : 'カス(1点)';
-          html += `<button id="choose-field-${i}" class="flex flex-col items-center gap-1.5 p-2 rounded-xl bg-black/30 border border-amber-200/30 hover:border-amber-400 active:scale-95 transition">
-            <div class="hana-card ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(c)}"></div>
-            <span class="text-[11px] font-bold text-amber-100">${typeLabel}</span>
-          </button>`;
-        });
-        html += `</div>`;
-        modal.innerHTML = html;
-        document.getElementById('modal-overlay').classList.remove('hidden');
+        const previewEl = document.getElementById('deck-drawn-preview');
+        if (previewEl && drawnCard) {
+          const label = source === 'deck' ? '山札から引いた札' : '出した札';
+          previewEl.innerHTML = `
+            <span class="mb-1 px-1.5 py-0.5 rounded bg-slate-900/90 border border-amber-400 text-[9px] font-bold text-amber-300 whitespace-nowrap shadow">${label}</span>
+            <div class="hana-card ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(drawnCard)} border-color:#facc15; box-shadow:0 0 12px rgba(250,204,21,0.85);"></div>
+          `;
+          previewEl.classList.remove('hidden');
+        }
 
-        matches.forEach((c, i) => {
-          document.getElementById(`choose-field-${i}`).onclick = () => {
+        setLog(source === 'deck'
+          ? `山札から${MONTHS[drawnCard ? drawnCard.month : matches[0].month]}の札を引きました。場から取る札をタップしてください。`
+          : '場にある同じ月の札から、取る札をタップしてください。');
+        const matchIds = new Set(matches.map(c => c.id));
+        const handlers = [];
+
+        matchIds.forEach(id => {
+          const el = document.querySelector(`#field-area [data-card-id="${id}"]`);
+          if (!el) return;
+          el.classList.add('selectable', 'cursor-pointer');
+          el.style.borderColor = '#facc15';
+          el.style.boxShadow = '0 0 12px rgba(250, 204, 21, 0.85)';
+
+          const card = matches.find(c => c.id === id);
+          const onClick = () => {
             ensureAudioCtx();
-            closeModal();
-            resolve(c);
+            if (previewEl) {
+              previewEl.classList.add('hidden');
+              previewEl.innerHTML = '';
+            }
+            // 選択状態のスタイルとイベントを解除
+            handlers.forEach(({ el: hEl, fn }) => {
+              hEl.classList.remove('selectable', 'cursor-pointer');
+              hEl.style.borderColor = '';
+              hEl.style.boxShadow = '';
+              hEl.removeEventListener('click', fn);
+            });
+            resolve(card);
           };
+          el.addEventListener('click', onClick);
+          handlers.push({ el, fn: onClick });
         });
       });
     }
@@ -1133,7 +1343,18 @@
 
     function renderAll() {
       document.getElementById('month-badge').textContent = `${state.monthNum}月`;
+      const potBadge = document.getElementById('pot-badge');
+      if (potBadge) potBadge.textContent = `場${state.potMon}文`;
       document.getElementById('deck-count').textContent = state.deck.length;
+
+      // 月ごとの和風カラーテーマを背景に適用
+      const themeBg = MONTH_THEMES[(state.monthNum - 1) % 12];
+      document.documentElement.style.setProperty('--felt-bg', themeBg);
+      const fieldAreaEl = document.getElementById('field-area');
+      if (fieldAreaEl) {
+        fieldAreaEl.classList.remove('bg-emerald-950/45');
+        fieldAreaEl.style.background = 'rgba(0, 0, 0, 0.22)';
+      }
 
       const cpuBar = document.getElementById('cpu-bar');
       cpuBar.innerHTML = [1, 2, 3].map(idx => {
@@ -1142,12 +1363,14 @@
         const isTurn = state.phase === 'play' && state.turnIdx === idx && !p.folded;
         const minis = getSortedMiniCards(p.captured);
         const miniHtml = minis.map(c => `<div class="mini-card" style="${cardPosStyle(c)}"></div>`).join('');
+        const isTanIchi = (p.teyaku || []).some(t => t.name === 'タン一');
+        const orderedHand = getTeyakuDisplayOrder(p);
         const handHtml = !p.folded && p.hand.length > 0
-          ? `<div class="flex items-center gap-[2px] flex-wrap">${p.hand.map(c => {
+          ? `<div class="flex items-center gap-[2px] flex-wrap">${orderedHand.map(c => {
               const isRev = p.revealedIds && p.revealedIds.has(c.id);
               return isRev
                 ? `<div class="cpu-hand-card" style="${cardPosStyle(c)}"></div>`
-                : `<div class="cpu-hand-back"></div>`;
+                : `<div class="cpu-hand-back ${isTanIchi ? 'sideways' : ''}"></div>`;
             }).join('')}</div>`
           : '';
         return `<div id="player-box-${idx}" onclick="openCaptureModal(${idx})" class="bg-black/40 border border-amber-200/25 rounded-xl p-1.5 flex flex-col gap-1 cursor-pointer transition-all ${isTurn ? 'player-active-glow' : ''} ${p.folded ? 'opacity-50' : ''}">
@@ -1257,6 +1480,7 @@
           <div>
             <h1 class="text-6xl font-black text-amber-300 tracking-widest" style="font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;">八八</h1>
             <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">ver1.0</p>
+            <p class="text-[11px] text-amber-100/80 mt-1">監修：花札を広める会</p>
           </div>
           <button onclick="startFromTitle()" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-base shadow-lg active:scale-[0.98] transition">
             はじめる
