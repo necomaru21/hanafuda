@@ -519,12 +519,22 @@
       const allPika = cards.filter(c => c.type === 'pika').length;
       const kasuCount = cards.filter(c => isKasuLike(c)).length;
 
+      // 他プレイヤーの取札にすでに出ている光札があるか確認
+      const ownIds = new Set(cards.map(c => c.id));
+      const otherCaptured = state.players
+        .filter(p => !p.folded)
+        .flatMap(p => p.captured)
+        .filter(c => !ownIds.has(c.id));
+      const otherHasAnyPika = otherCaptured.some(c => c.type === 'pika');
+      const otherHasDryPika = otherCaptured.some(c => c.type === 'pika' && c.month !== 10);
+
       // 赤タン・青タンが割れた後はチョン演出・表示を出さない
       if (redTan === 2 && !state.brokenShown.has('red')) list.push('赤タン');
       if (blueTan === 2 && !state.brokenShown.has('blue')) list.push('青タン');
       if (allTan === 6) list.push('七タン');
-      if (allPika === 4) list.push('五光');
-      else if (dryPika === 3) list.push('四光');
+      // 五光・四光も他プレイヤーが対象の光札を持っている（成立し得ない）場合はチョンを出さない
+      if (allPika === 4 && !otherHasAnyPika) list.push('五光');
+      else if (dryPika === 3 && !otherHasDryPika) list.push('四光');
       if (kasuCount === 15) list.push('素十六');
       return list;
     }
