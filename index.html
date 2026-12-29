@@ -49,7 +49,13 @@
       background: linear-gradient(180deg, #2c3531 0%, #18201d 100%);
       border-color: #c8a24a;
     }
-    .hana-card.selectable:hover,
+    @media (hover: hover) and (pointer: fine) {
+      .hana-card.selectable:hover {
+        transform: translateY(-6px);
+        box-shadow: 0 6px 12px rgba(250, 204, 21, 0.55);
+        border-color: #facc15;
+      }
+    }
     .hana-card.selectable:active {
       transform: translateY(-6px);
       box-shadow: 0 6px 12px rgba(250, 204, 21, 0.55);
@@ -158,6 +164,17 @@
       white-space: nowrap;
       pointer-events: none;
     }
+    @keyframes dekiyaku-pop {
+      0% { transform: scale(2.2); opacity: 0; filter: blur(6px); }
+      18% { transform: scale(0.95); opacity: 1; filter: blur(0); }
+      28% { transform: scale(1.04); opacity: 1; }
+      40% { transform: scale(1); opacity: 1; }
+      85% { transform: scale(1); opacity: 1; }
+      100% { transform: scale(1.08); opacity: 0; }
+    }
+    .dekiyaku-banner {
+      animation: dekiyaku-pop 1.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
   </style>
 </head>
 <body class="table-felt min-h-screen w-full flex flex-col select-none">
@@ -218,6 +235,7 @@
           <span id="my-role-badge" class="px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 font-bold text-[10px] hidden">親</span>
           <span class="text-xs font-bold text-white truncate">あなた</span>
           <span id="my-money" class="text-xs font-extrabold text-amber-300">50貫</span>
+          <span id="my-teyaku-badge" class="hidden px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-300/60 text-amber-200 font-bold text-[10px] truncate"></span>
         </div>
         <div class="flex items-center gap-1.5">
           <div id="my-mini-area" class="flex items-center gap-0.5"></div>
@@ -233,6 +251,16 @@
   <!-- 汎用モーダル（手役公開・精算・取り札・役一覧） -->
   <div id="modal-overlay" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-3">
     <div id="modal-content" class="bg-[#163628] border border-amber-300/50 rounded-2xl max-w-sm w-full max-h-[85vh] overflow-y-auto p-4 text-amber-50 shadow-2xl"></div>
+  </div>
+
+  <!-- 出来役成立カットイン -->
+  <div id="dekiyaku-overlay" class="hidden fixed inset-0 z-[60] pointer-events-none flex items-center justify-center bg-black/45">
+    <div id="dekiyaku-banner" class="dekiyaku-banner w-full py-6 px-4 bg-gradient-to-r from-transparent via-amber-950/95 to-transparent border-y-2 border-amber-300/90 text-center shadow-[0_0_40px_rgba(250,204,21,0.45)]">
+      <div id="dekiyaku-player" class="text-sm font-bold text-amber-200 tracking-widest mb-1"></div>
+      <div id="dekiyaku-title" class="text-4xl font-black text-amber-300 tracking-widest drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]" style="font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;"></div>
+      <div id="dekiyaku-cards" class="flex flex-wrap items-center justify-center gap-1 mt-2.5 max-w-md mx-auto"></div>
+      <div id="dekiyaku-sub" class="text-xs font-extrabold text-emerald-200 mt-1.5 tracking-wider"></div>
+    </div>
   </div>
 
   <script>
@@ -310,6 +338,109 @@
         osc.start(now);
         osc.stop(now + 0.06);
       }
+    }
+
+    // 出来役成立時の「ドーン！」演出音（低音の太鼓風＋明るい和音）
+    function playDekiyakuSound() {
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      const drum = ctx.createOscillator();
+      const drumGain = ctx.createGain();
+      drum.type = 'sine';
+      drum.frequency.setValueAtTime(140, now);
+      drum.frequency.exponentialRampToValueAtTime(42, now + 0.55);
+      drumGain.gain.setValueAtTime(0.55, now);
+      drumGain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+      drum.connect(drumGain);
+      drumGain.connect(ctx.destination);
+      drum.start(now);
+      drum.stop(now + 0.68);
+
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + i * 0.045);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.setValueAtTime(0.12, now + i * 0.045);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.65);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now + i * 0.045);
+        osc.stop(now + i * 0.045 + 0.7);
+      });
+    }
+
+    // 出来役成立に関係した札を抽出するヘルパー
+    function getDekiyakuCards(dekiList, capturedCards) {
+      if (!Array.isArray(capturedCards) || capturedCards.length === 0) return [];
+      const seen = new Set();
+      const result = [];
+      const addCards = (arr) => {
+        arr.forEach(c => {
+          if (c && !seen.has(c.id)) {
+            seen.add(c.id);
+            result.push(c);
+          }
+        });
+      };
+
+      dekiList.forEach(d => {
+        if (d.name === '赤タン') {
+          addCards(capturedCards.filter(c => c.type === 'tan' && c.tanColor === 'red'));
+        } else if (d.name === '青タン') {
+          addCards(capturedCards.filter(c => c.type === 'tan' && c.tanColor === 'blue'));
+        } else if (d.name === '七タン') {
+          addCards(capturedCards.filter(c => c.type === 'tan'));
+        } else if (d.name === '五光' || d.name === '四光') {
+          addCards(capturedCards.filter(c => c.type === 'pika'));
+        } else if (d.name === '素十六') {
+          addCards(capturedCards.filter(c => isKasuLike(c)));
+        }
+      });
+      return result.sort((a, b) => a.month - b.month || a.col - b.col);
+    }
+
+    async function showDekiyakuCutin(playerName, dekiList, capturedCards = []) {
+      const overlay = document.getElementById('dekiyaku-overlay');
+      const banner = document.getElementById('dekiyaku-banner');
+      if (!overlay || !banner) return;
+
+      const title = dekiList.map(d => d.name).join('・');
+      const totalKan = dekiList.reduce((s, d) => s + d.kan, 0);
+      document.getElementById('dekiyaku-player').textContent = `${playerName} 出来役成立！`;
+      document.getElementById('dekiyaku-title').textContent = title;
+      document.getElementById('dekiyaku-sub').textContent = `${totalKan}貫 獲得`;
+
+      const cardsEl = document.getElementById('dekiyaku-cards');
+      if (cardsEl) {
+        const relCards = getDekiyakuCards(dekiList, capturedCards);
+        if (relCards.length > 0) {
+          // 枚数が多い場合（素十六など）は少しコンパクトに並べる
+          const isMany = relCards.length >= 8;
+          const styleExtra = isMany
+            ? 'transform:scale(0.58); margin:-14px -9px;'
+            : 'transform:scale(0.8); margin:-6px -2px;';
+          cardsEl.innerHTML = relCards.map(c =>
+            `<div class="hana-card revealed-card ${spriteFailed ? 'card-fallback' : ''}" style="${styleExtra} ${cardPosStyle(c)}"></div>`
+          ).join('');
+          cardsEl.classList.remove('hidden');
+        } else {
+          cardsEl.innerHTML = '';
+          cardsEl.classList.add('hidden');
+        }
+      }
+
+      overlay.classList.remove('hidden');
+      banner.classList.remove('dekiyaku-banner');
+      void banner.offsetWidth;
+      banner.classList.add('dekiyaku-banner');
+
+      playDekiyakuSound();
+      await wait(1900);
+      overlay.classList.add('hidden');
     }
 
     // =========================================================================
@@ -428,14 +559,25 @@
       return new Promise(r => setTimeout(r, ms));
     }
 
+    // 自分が降りてCOMだけで花合わせ中のときは4倍速
+    function isFastForward() {
+      return state.phase === 'play' && state.players[0] && state.players[0].folded;
+    }
+
+    function speedMs(ms) {
+      return Math.round(isFastForward() ? ms / 4 : ms);
+    }
+
     // =========================================================================
     // 3. ゲーム状態管理
     // =========================================================================
     const state = {
+      yearNum: 1,
       monthNum: 1,
       oyaIdx: 0,
       potMon: 0, // 放り込みの場銭（文）
       preNotes: [], // 事前の内訳ログ（放り込み・おりる・買う）
+      yearlyHistory: [], // 各月終了時の持ち金スナップショット [{ year, month, mons: [p0, p1, p2, p3] }]
       phase: 'init', // 'declare' | 'reveal' | 'play' | 'roundEnd' | 'gameEnd'
       turnIdx: 0,
       declareOrder: [],
@@ -445,10 +587,10 @@
       pendingCaptures: [],
       isAnimating: false,
       players: [
-        { name: 'あなた', isCpu: false, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
-        { name: '太郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
-        { name: '次郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
-        { name: '花子', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0 },
+        { name: 'あなた', isCpu: false, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, buyCount: 0, buyMon: 0 } },
+        { name: '太郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, buyCount: 0, buyMon: 0 } },
+        { name: '次郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, buyCount: 0, buyMon: 0 } },
+        { name: '花子', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, buyCount: 0, buyMon: 0 } },
       ],
     };
 
@@ -699,9 +841,12 @@
           payList.forEach(idx => {
             state.players[idx].mon -= each;
             state.players[idx].preDelta -= each;
+            state.players[idx].stats.buyMon -= each;
             biki.mon += each;
             biki.preDelta += each;
+            biki.stats.buyMon += each;
           });
+          biki.stats.buyCount += 1;
           setLog(`${biki.name}が「買う」(各${formatAbsMon(each)} / 合計${formatAbsMon(totalBuy)})。`);
           state.preNotes.push(`買い：${biki.name}（各${formatAbsMon(each)}・計${formatAbsMon(totalBuy)}）`);
 
@@ -930,10 +1075,10 @@
       const el = createFlyingCardEl(card, startRect, label);
 
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      el.style.transition = 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)';
+      el.style.transition = `transform ${speedMs(450)}ms cubic-bezier(0.22, 1, 0.36, 1)`;
       el.style.transform = `translate3d(${dest.left}px, ${dest.top}px, 0) scale(1.06)`;
-      setTimeout(() => playCardSound(isMatch ? 'slap_high' : 'slap'), 280);
-      await wait(700);
+      setTimeout(() => playCardSound(isMatch ? 'slap_high' : 'slap'), speedMs(280));
+      await wait(speedMs(700));
       el.remove();
     }
 
@@ -1008,14 +1153,16 @@
         return el;
       });
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const dur = speedMs(420);
+      const step = speedMs(35);
       els.forEach((el, i) => {
         const destLeft = destRect.left + destRect.width / 2 - 28;
         const destTop = destRect.top + destRect.height / 2 - 45;
-        el.style.transition = `transform 0.42s cubic-bezier(0.22, 1, 0.36, 1) ${i * 35}ms, opacity 0.42s ease ${i * 35}ms`;
+        el.style.transition = `transform ${dur}ms cubic-bezier(0.22, 1, 0.36, 1) ${i * step}ms, opacity ${dur}ms ease ${i * step}ms`;
         el.style.transform = `translate3d(${destLeft}px, ${destTop}px, 0) scale(0.35)`;
         el.style.opacity = '0.2';
       });
-      await wait(460 + cards.length * 35);
+      await wait(speedMs(460) + cards.length * step);
       els.forEach(el => el.remove());
     }
 
@@ -1028,7 +1175,7 @@
 
       // 手札で取り札が発生した場合、山札を引く前に回収して出来役を判定する
       if (source === 'hand' && state.pendingCaptures.length > 0) {
-        await wait(380);
+        await wait(speedMs(380));
         const lastPair = state.pendingCaptures[state.pendingCaptures.length - 1];
         const pairEl = document.querySelector(`#field-area [data-pair-id="pair-${lastPair.targetId}"]`);
         const fromRect = pairEl ? pairEl.getBoundingClientRect() : getFieldCenterRect();
@@ -1047,6 +1194,7 @@
 
         const deki = evaluateDekiyaku(p.captured, false, false);
         if (deki.length > 0) {
+          await showDekiyakuCutin(p.name, deki, p.captured);
           state.isAnimating = false;
           finishRound(pIdx, deki);
           return;
@@ -1054,13 +1202,13 @@
       }
 
       if (source === 'hand' && state.deck.length > 0) {
-        await wait(320);
+        await wait(speedMs(320));
         const drawn = state.deck.pop();
         await resolveSinglePlay(pIdx, drawn, 'deck');
       }
 
       if (state.pendingCaptures.length > 0) {
-        await wait(380);
+        await wait(speedMs(380));
         const lastPair = state.pendingCaptures[state.pendingCaptures.length - 1];
         const pairEl = document.querySelector(`#field-area [data-pair-id="pair-${lastPair.targetId}"]`);
         const fromRect = pairEl ? pairEl.getBoundingClientRect() : getFieldCenterRect();
@@ -1081,6 +1229,7 @@
 
         const deki = evaluateDekiyaku(p.captured, false, false);
         if (deki.length > 0) {
+          await showDekiyakuCutin(p.name, deki, p.captured);
           state.isAnimating = false;
           finishRound(pIdx, deki);
           return;
@@ -1115,7 +1264,7 @@
         const matchCard = p.hand.find(c => fieldMonths.has(c.month));
         const chosen = matchCard || p.hand[Math.floor(Math.random() * p.hand.length)];
         playCard(state.turnIdx, chosen, 'hand');
-      }, 650);
+      }, speedMs(650));
     }
 
     // =========================================================================
@@ -1178,13 +1327,16 @@
             }
           }
           const mon = effKan * 6;
+          p.stats.teyakuCount += 1;
           activeIdxs.forEach(other => {
             if (other === idx) {
               teyakuDeltas[other] += mon * 2;
               roundDeltas[other] += mon * 2;
+              state.players[other].stats.teyakuMon += mon * 2;
             } else {
               teyakuDeltas[other] -= mon;
               roundDeltas[other] -= mon;
+              state.players[other].stats.teyakuMon -= mon;
             }
           });
           teyakuNotes.push(`${p.name}:${label}(+${effKan}貫)`);
@@ -1200,20 +1352,35 @@
           nextOya = idx;
         }
       });
+      // 月ごとの勝利回数（その月の収支がトップの人に+1、同点は全員+1）
+      state.players.forEach((p, idx) => {
+        if (roundDeltas[idx] === bestDelta) {
+          p.stats.winCount = (p.stats.winCount || 0) + 1;
+        }
+      });
+
+      // この月の終了時点の持ち金をプレイヤー名ベースで記録（2年目の席順シャッフル対策）
+      const monsByName = {};
+      state.players.forEach(p => { monsByName[p.name] = p.mon; });
+      state.yearlyHistory.push({
+        year: state.yearNum,
+        month: state.monthNum,
+        monsByName,
+      });
 
       const totalPts = activeIdxs.reduce((s, i) => s + cardPoints(state.players[i].captured), 0);
       const modal = document.getElementById('modal-content');
-      let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${state.monthNum}月 精算</h2>
+      let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${state.yearNum}年目 ${state.monthNum}月 精算</h2>
         <p class="text-xs text-center text-emerald-200 font-bold mb-3">${headerMsg}</p>
         <div class="overflow-x-auto">
           <table class="w-full text-[11px] border-collapse">
             <thead>
-              <tr class="border-b border-amber-200/30 text-amber-200/90">
-                <th class="text-left py-1 pr-1 font-bold">名前</th>
-                <th class="text-right py-1 px-1 font-bold">事前</th>
-                <th class="text-right py-1 px-1 font-bold">手役</th>
-                <th class="text-right py-1 px-1 font-bold">素点/役</th>
-                <th class="text-right py-1 pl-1 font-bold">計 → 持金</th>
+              <tr class="border-b border-amber-200/40 text-amber-200">
+                <th class="text-left py-1 pr-1 font-bold whitespace-nowrap">名前</th>
+                <th class="text-right py-1 px-1 font-bold whitespace-nowrap">事前</th>
+                <th class="text-right py-1 px-1 font-bold whitespace-nowrap">手役</th>
+                <th class="text-right py-1 px-1 font-bold whitespace-nowrap">素点/役</th>
+                <th class="text-right py-1 pl-1 font-bold whitespace-nowrap">計 → 持金</th>
               </tr>
             </thead>
             <tbody>`;
@@ -1239,7 +1406,7 @@
 
       state.oyaIdx = nextOya;
       if (state.monthNum >= 12) {
-        html += `<button onclick="closeModal(); location.reload();" class="w-full mt-4 py-2 rounded-xl bg-amber-400 text-stone-950 font-extrabold text-sm">最初から遊ぶ</button>`;
+        html += `<button onclick="showYearlySummaryModal()" class="w-full mt-4 py-2 rounded-xl bg-amber-400 text-stone-950 font-extrabold text-sm">総決算を見る</button>`;
       } else {
         state.monthNum++;
         html += `<button onclick="closeModal(); startMonth();" class="w-full mt-4 py-2 rounded-xl bg-amber-400 text-stone-950 font-extrabold text-sm">次の月へ</button>`;
@@ -1247,6 +1414,118 @@
       modal.innerHTML = html;
       document.getElementById('modal-overlay').classList.remove('hidden');
       renderAll();
+    }
+
+    // 1年終了後の総決算モーダル（持ち金推移・Stats・CSVダウンロード・2年目引き継ぎ）
+    function showYearlySummaryModal() {
+      const fixedNames = ['あなた', '太郎', '次郎', '花子'];
+      const pByName = {};
+      state.players.forEach(p => { pByName[p.name] = p; });
+
+      // 優勝判定（最終持ち金が最も高い人）
+      const maxMon = Math.max(...fixedNames.map(n => pByName[n].mon));
+      const winners = fixedNames.filter(n => pByName[n].mon === maxMon);
+
+      // 今年の1〜12月の履歴を抽出
+      const thisYearRows = state.yearlyHistory.filter(r => r.year === state.yearNum);
+
+      let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${state.yearNum}年目 総決算</h2>
+        <p class="text-xs text-center text-emerald-200 font-bold mb-3">優勝：${winners.join('・')}（${formatAbsMon(maxMon)}）</p>
+        <div class="overflow-x-auto max-h-[50vh] overflow-y-auto">
+          <table class="w-full text-[10px] border-collapse">
+            <thead class="sticky top-0 bg-[#163628]">
+              <tr class="border-b border-amber-200/40 text-amber-200">
+                <th class="text-left py-1 pr-1 font-bold whitespace-nowrap">項目</th>
+                ${fixedNames.map(n => `<th class="text-right py-1 px-1 font-bold whitespace-nowrap">${n}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>`;
+
+      thisYearRows.forEach(row => {
+        html += `<tr class="border-b border-white/10">
+          <td class="py-1 pr-1 text-amber-100/85 whitespace-nowrap">${row.month}月</td>
+          ${fixedNames.map(n => `<td class="py-1 px-1 text-right whitespace-nowrap">${formatAbsMon(row.monsByName[n] ?? 0)}</td>`).join('')}
+        </tr>`;
+      });
+
+      // Stats 行（月別推移の下、手役の回数の上に「勝利回数」）
+      html += `<tr class="border-t-2 border-amber-300/40 border-b border-white/10 bg-black/20">
+        <td class="py-1 pr-1 font-bold text-amber-200 whitespace-nowrap">勝利回数</td>
+        ${fixedNames.map(n => `<td class="py-1 px-1 text-right font-bold whitespace-nowrap">${pByName[n].stats.winCount || 0}回</td>`).join('')}
+      </tr>
+      <tr class="border-b border-white/10 bg-black/20">
+        <td class="py-1 pr-1 font-bold text-amber-200 whitespace-nowrap">手役の回数</td>
+        ${fixedNames.map(n => `<td class="py-1 px-1 text-right font-bold whitespace-nowrap">${pByName[n].stats.teyakuCount}回</td>`).join('')}
+      </tr>
+      <tr class="border-b border-white/10 bg-black/20">
+        <td class="py-1 pr-1 font-bold text-amber-200 whitespace-nowrap">手役収支</td>
+        ${fixedNames.map(n => `<td class="py-1 px-1 text-right whitespace-nowrap">${formatMon(pByName[n].stats.teyakuMon)}</td>`).join('')}
+      </tr>
+      <tr class="border-b border-white/10 bg-black/20">
+        <td class="py-1 pr-1 font-bold text-amber-200 whitespace-nowrap">買わせた回数</td>
+        ${fixedNames.map(n => `<td class="py-1 px-1 text-right font-bold whitespace-nowrap">${pByName[n].stats.buyCount}回</td>`).join('')}
+      </tr>
+      <tr class="border-b border-white/10 bg-black/20">
+        <td class="py-1 pr-1 font-bold text-amber-200 whitespace-nowrap">売買の収支</td>
+        ${fixedNames.map(n => `<td class="py-1 px-1 text-right whitespace-nowrap">${formatMon(pByName[n].stats.buyMon)}</td>`).join('')}
+      </tr>`;
+
+      html += `</tbody></table></div>
+        <div class="mt-3 space-y-2">
+          <button onclick="downloadSummaryCsv()" class="w-full py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 border border-emerald-400/50 text-emerald-50 font-bold text-xs">CSVをダウンロード</button>
+          <button onclick="startNextYear()" class="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm">${state.yearNum + 1}年目へ（持ち金・戦績を引き継ぐ）</button>
+          <button onclick="closeModal(); location.reload();" class="w-full py-1.5 rounded-xl bg-stone-800 border border-amber-200/30 text-amber-100 font-bold text-xs">最初から遊ぶ</button>
+        </div>`;
+
+      const modal = document.getElementById('modal-content');
+      modal.innerHTML = html;
+      document.getElementById('modal-overlay').classList.remove('hidden');
+    }
+
+    function downloadSummaryCsv() {
+      const fixedNames = ['あなた', '太郎', '次郎', '花子'];
+      const pByName = {};
+      state.players.forEach(p => { pByName[p.name] = p; });
+
+      const lines = [];
+      lines.push(['項目', ...fixedNames].join(','));
+      state.yearlyHistory.forEach(row => {
+        lines.push([
+          `${row.year}年${row.month}月`,
+          ...fixedNames.map(n => formatAbsMon(row.monsByName[n] ?? 0)),
+        ].join(','));
+      });
+      lines.push(['勝利回数', ...fixedNames.map(n => `${pByName[n].stats.winCount || 0}回`)].join(','));
+      lines.push(['手役の回数', ...fixedNames.map(n => `${pByName[n].stats.teyakuCount}回`)].join(','));
+      lines.push(['手役による収支', ...fixedNames.map(n => formatMon(pByName[n].stats.teyakuMon))].join(','));
+      lines.push(['手札を買わせた回数', ...fixedNames.map(n => `${pByName[n].stats.buyCount}回`)].join(','));
+      lines.push(['手札の売り買いの収支', ...fixedNames.map(n => formatMon(pByName[n].stats.buyMon))].join(','));
+
+      // Excelで文字化けしないようUTF-8 BOMを付与
+      const bom = '\uFEFF';
+      const blob = new Blob([bom + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `hanafuda88_year${state.yearNum}_summary.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function startNextYear() {
+      ensureAudioCtx();
+      state.yearNum += 1;
+      state.monthNum = 1;
+      state.potMon = 0;
+      // 持ち金とStatsはそのまま保持し、席順（CPU3人）と最初の親をシャッフル
+      const me = state.players.find(p => !p.isCpu);
+      const cpus = shuffle(state.players.filter(p => p.isCpu));
+      state.players = [me, ...cpus];
+      state.oyaIdx = Math.floor(Math.random() * 4);
+      closeModal();
+      startMonth();
     }
 
     function promptChooseTeyaku(candidates) {
@@ -1278,49 +1557,49 @@
       });
     }
 
-    function promptChooseFieldCard(matches, drawnCard = null, source = 'hand') {
+    function promptChooseFieldCard(matches, playedCard = null, source = 'hand') {
       return new Promise(resolve => {
-        const previewEl = document.getElementById('deck-drawn-preview');
-        if (previewEl && drawnCard) {
-          const label = source === 'deck' ? '山札から引いた札' : '出した札';
-          previewEl.innerHTML = `
-            <span class="mb-1 px-1.5 py-0.5 rounded bg-slate-900/90 border border-amber-400 text-[9px] font-bold text-amber-300 whitespace-nowrap shadow">${label}</span>
-            <div class="hana-card ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(drawnCard)} border-color:#facc15; box-shadow:0 0 12px rgba(250,204,21,0.85);"></div>
+        const sourceLabel = source === 'deck' ? '山札から引いた札' : '出した札';
+        const monthName = playedCard ? MONTHS[playedCard.month] : '';
+        setLog(`${sourceLabel}（${monthName}）と合う場札をタップしてください。`);
+
+        // 山札の上に引いた札（または出した札）を表示
+        const preview = document.getElementById('deck-drawn-preview');
+        if (preview && playedCard) {
+          preview.innerHTML = `
+            <span class="px-1.5 py-0.5 mb-1 rounded bg-amber-400 text-stone-950 text-[9px] font-extrabold whitespace-nowrap shadow">${source === 'deck' ? '山札' : '手札'}</span>
+            <div class="hana-card revealed-card ${spriteFailed ? 'card-fallback' : ''}" style="border-color:#facc15; ${cardPosStyle(playedCard)}"></div>
           `;
-          previewEl.classList.remove('hidden');
+          preview.classList.remove('hidden');
         }
 
-        setLog(source === 'deck'
-          ? `山札から${MONTHS[drawnCard ? drawnCard.month : matches[0].month]}の札を引きました。場から取る札をタップしてください。`
-          : '場にある同じ月の札から、取る札をタップしてください。');
-        const matchIds = new Set(matches.map(c => c.id));
-        const handlers = [];
+        const fieldArea = document.getElementById('field-area');
+        const cleanups = [];
 
-        matchIds.forEach(id => {
-          const el = document.querySelector(`#field-area [data-card-id="${id}"]`);
+        matches.forEach(c => {
+          const el = fieldArea.querySelector(`[data-card-id="${c.id}"]`);
           if (!el) return;
           el.classList.add('selectable', 'cursor-pointer');
           el.style.borderColor = '#facc15';
-          el.style.boxShadow = '0 0 12px rgba(250, 204, 21, 0.85)';
-
-          const card = matches.find(c => c.id === id);
+          el.style.boxShadow = '0 0 12px rgba(250, 204, 21, 0.9)';
+          el.style.transform = 'translateY(-6px)';
           const onClick = () => {
             ensureAudioCtx();
-            if (previewEl) {
-              previewEl.classList.add('hidden');
-              previewEl.innerHTML = '';
+            cleanups.forEach(fn => fn());
+            if (preview) {
+              preview.classList.add('hidden');
+              preview.innerHTML = '';
             }
-            // 選択状態のスタイルとイベントを解除
-            handlers.forEach(({ el: hEl, fn }) => {
-              hEl.classList.remove('selectable', 'cursor-pointer');
-              hEl.style.borderColor = '';
-              hEl.style.boxShadow = '';
-              hEl.removeEventListener('click', fn);
-            });
-            resolve(card);
+            resolve(c);
           };
-          el.addEventListener('click', onClick);
-          handlers.push({ el, fn: onClick });
+          el.addEventListener('click', onClick, { once: true });
+          cleanups.push(() => {
+            el.removeEventListener('click', onClick);
+            el.classList.remove('selectable', 'cursor-pointer');
+            el.style.borderColor = '';
+            el.style.boxShadow = '';
+            el.style.transform = '';
+          });
         });
       });
     }
@@ -1342,29 +1621,30 @@
     }
 
     function renderAll() {
+      // 各月の和風テーマカラーを適用
+      const themeBg = MONTH_THEMES[(state.monthNum - 1) % 12];
+      document.documentElement.style.setProperty('--felt-bg', themeBg);
+
       document.getElementById('month-badge').textContent = `${state.monthNum}月`;
       const potBadge = document.getElementById('pot-badge');
       if (potBadge) potBadge.textContent = `場${state.potMon}文`;
       document.getElementById('deck-count').textContent = state.deck.length;
 
-      // 月ごとの和風カラーテーマを背景に適用
-      const themeBg = MONTH_THEMES[(state.monthNum - 1) % 12];
-      document.documentElement.style.setProperty('--felt-bg', themeBg);
-      const fieldAreaEl = document.getElementById('field-area');
-      if (fieldAreaEl) {
-        fieldAreaEl.classList.remove('bg-emerald-950/45');
-        fieldAreaEl.style.background = 'rgba(0, 0, 0, 0.22)';
-      }
+      // 花合わせに参加している3人の中で最後の人が「ピキ」
+      const activeInOrder = state.declareOrder.filter(idx => !state.players[idx].folded);
+      const pikiIdx = activeInOrder.length > 0 ? activeInOrder[activeInOrder.length - 1] : (state.oyaIdx + 3) % 4;
 
+      // 反時計回りの座順に見えるよう、CPUを左から [3, 2, 1] の順で並べる（右上が自分の次の番）
       const cpuBar = document.getElementById('cpu-bar');
-      cpuBar.innerHTML = [1, 2, 3].map(idx => {
+      cpuBar.innerHTML = [3, 2, 1].map(idx => {
         const p = state.players[idx];
         const isOya = state.oyaIdx === idx;
+        const isPiki = pikiIdx === idx;
         const isTurn = state.phase === 'play' && state.turnIdx === idx && !p.folded;
         const minis = getSortedMiniCards(p.captured);
         const miniHtml = minis.map(c => `<div class="mini-card" style="${cardPosStyle(c)}"></div>`).join('');
-        const isTanIchi = (p.teyaku || []).some(t => t.name === 'タン一');
         const orderedHand = getTeyakuDisplayOrder(p);
+        const isTanIchi = p.teyaku.some(t => t.name === 'タン一');
         const handHtml = !p.folded && p.hand.length > 0
           ? `<div class="flex items-center gap-[2px] flex-wrap">${orderedHand.map(c => {
               const isRev = p.revealedIds && p.revealedIds.has(c.id);
@@ -1373,12 +1653,21 @@
                 : `<div class="cpu-hand-back ${isTanIchi ? 'sideways' : ''}"></div>`;
             }).join('')}</div>`
           : '';
+        const teyakuBadge = (!p.folded && (state.phase === 'reveal' || state.phase === 'play') && p.teyaku.length > 0)
+          ? `<div class="text-[9px] text-amber-200 font-bold truncate">${p.teyaku.map(t => t.name).join('・')}</div>`
+          : '';
+        const roleBadge = isOya
+          ? '<span class="px-1 rounded bg-amber-400 text-stone-950 text-[9px] mr-0.5">親</span>'
+          : isPiki
+            ? '<span class="px-1 rounded bg-sky-400 text-stone-950 text-[9px] mr-0.5">ピキ</span>'
+            : '';
         return `<div id="player-box-${idx}" onclick="openCaptureModal(${idx})" class="bg-black/40 border border-amber-200/25 rounded-xl p-1.5 flex flex-col gap-1 cursor-pointer transition-all ${isTurn ? 'player-active-glow' : ''} ${p.folded ? 'opacity-50' : ''}">
           <div class="flex items-center justify-between gap-1">
-            <span class="text-[11px] font-bold truncate">${isOya ? '<span class="px-1 rounded bg-amber-400 text-stone-950 text-[9px] mr-0.5">親</span>' : ''}${p.name}</span>
+            <span class="text-[11px] font-bold truncate">${roleBadge}${p.name}</span>
             <span class="text-[10px] font-extrabold text-amber-300">${formatAbsMon(p.mon)}</span>
           </div>
           <div class="text-[9px] text-emerald-200/90">札${p.hand.length}・取${p.captured.length}(${cardPoints(p.captured)})</div>
+          ${teyakuBadge}
           ${handHtml}
           ${miniHtml ? `<div class="flex flex-wrap gap-0.5 pt-0.5 border-t border-white/10">${miniHtml}</div>` : ''}
         </div>`;
@@ -1399,7 +1688,24 @@
       const me = state.players[0];
       document.getElementById('my-money').textContent = formatAbsMon(me.mon);
       const myRole = document.getElementById('my-role-badge');
-      myRole.classList.toggle('hidden', state.oyaIdx !== 0);
+      if (state.oyaIdx === 0) {
+        myRole.textContent = '親';
+        myRole.className = 'px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 font-bold text-[10px]';
+      } else if (pikiIdx === 0) {
+        myRole.textContent = 'ピキ';
+        myRole.className = 'px-1.5 py-0.5 rounded bg-sky-400 text-stone-950 font-bold text-[10px]';
+      } else {
+        myRole.className = 'hidden';
+      }
+      const myTeyakuBadge = document.getElementById('my-teyaku-badge');
+      if (myTeyakuBadge) {
+        if (!me.folded && (state.phase === 'reveal' || state.phase === 'play') && me.teyaku.length > 0) {
+          myTeyakuBadge.textContent = me.teyaku.map(t => t.name).join('・');
+          myTeyakuBadge.classList.remove('hidden');
+        } else {
+          myTeyakuBadge.classList.add('hidden');
+        }
+      }
       document.getElementById('my-capture-btn').textContent = `取り札 (${me.captured.length}枚/${cardPoints(me.captured)}点)`;
       const myMinis = getSortedMiniCards(me.captured);
       document.getElementById('my-mini-area').innerHTML = myMinis.map(c => `<div class="mini-card" style="${cardPosStyle(c)}"></div>`).join('');
@@ -1479,8 +1785,8 @@
         <div class="text-center py-8 space-y-6">
           <div>
             <h1 class="text-6xl font-black text-amber-300 tracking-widest" style="font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;">八八</h1>
-            <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">ver1.0</p>
-            <p class="text-[11px] text-amber-100/80 mt-1">監修：花札を広める会</p>
+            <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">ver1.1</p>
+            <p class="text-[10px] text-amber-200/80 mt-1">監修：花札を広める会</p>
           </div>
           <button onclick="startFromTitle()" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-base shadow-lg active:scale-[0.98] transition">
             はじめる
@@ -1492,6 +1798,11 @@
 
     function startFromTitle() {
       ensureAudioCtx();
+      // ゲーム開始時に座順（CPU3人の並び）と最初の親をシャッフル
+      const me = state.players[0];
+      const cpus = shuffle(state.players.slice(1));
+      state.players = [me, ...cpus];
+      state.oyaIdx = Math.floor(Math.random() * 4);
       closeModal();
       startMonth();
     }
