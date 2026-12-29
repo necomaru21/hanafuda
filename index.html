@@ -70,10 +70,24 @@
       flex-shrink: 0;
       box-shadow: 0 1px 2px rgba(0,0,0,0.4);
     }
-    .pending-pair-slot {
-      position: relative;
-      width: var(--card-w);
-      height: var(--card-h);
+    .cpu-hand-card {
+      width: 16px;
+      height: 26px;
+      border-radius: 2px;
+      border: 1px solid #ffffff;
+      background-image: var(--sprite-url);
+      background-size: 400% 1200%;
+      background-repeat: no-repeat;
+      background-color: #f5f2e9;
+      flex-shrink: 0;
+      box-shadow: 0 0 4px rgba(255, 255, 255, 0.7);
+    }
+    .cpu-hand-back {
+      width: 9px;
+      height: 26px;
+      border-radius: 2px;
+      background: linear-gradient(135deg, #2a1f1c 0%, #191311 100%);
+      border: 1px solid #6b4e31;
       flex-shrink: 0;
     }
     .pending-pair-slot .pair-base {
@@ -1072,13 +1086,22 @@
         const isTurn = state.phase === 'play' && state.turnIdx === idx && !p.folded;
         const minis = getSortedMiniCards(p.captured);
         const miniHtml = minis.map(c => `<div class="mini-card" style="${cardPosStyle(c)}"></div>`).join('');
+        const handHtml = !p.folded && p.hand.length > 0
+          ? `<div class="flex items-center gap-[2px] flex-wrap">${p.hand.map(c => {
+              const isRev = p.revealedIds && p.revealedIds.has(c.id);
+              return isRev
+                ? `<div class="cpu-hand-card" style="${cardPosStyle(c)}"></div>`
+                : `<div class="cpu-hand-back"></div>`;
+            }).join('')}</div>`
+          : '';
         return `<div id="player-box-${idx}" onclick="openCaptureModal(${idx})" class="bg-black/40 border border-amber-200/25 rounded-xl p-1.5 flex flex-col gap-1 cursor-pointer transition-all ${isTurn ? 'player-active-glow' : ''} ${p.folded ? 'opacity-50' : ''}">
           <div class="flex items-center justify-between gap-1">
             <span class="text-[11px] font-bold truncate">${isOya ? '<span class="px-1 rounded bg-amber-400 text-stone-950 text-[9px] mr-0.5">親</span>' : ''}${p.name}</span>
             <span class="text-[10px] font-extrabold text-amber-300">${formatAbsMon(p.mon)}</span>
           </div>
           <div class="text-[9px] text-emerald-200/90">札${p.hand.length}・取${p.captured.length}(${cardPoints(p.captured)})</div>
-          ${miniHtml ? `<div class="flex flex-wrap gap-0.5">${miniHtml}</div>` : ''}
+          ${handHtml}
+          ${miniHtml ? `<div class="flex flex-wrap gap-0.5 pt-0.5 border-t border-white/10">${miniHtml}</div>` : ''}
         </div>`;
       }).join('');
 
