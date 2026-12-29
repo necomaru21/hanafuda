@@ -1744,24 +1744,33 @@
     // =========================================================================
     // 9. 描画
     // =========================================================================
-    // 赤タン・青タンが割れていない間、対象月（赤タン:松/梅/桜、青タン:牡丹/菊/紅葉）の短冊以外の札（「影」）を抽出
-    // あわせて、四光チョン・五光チョンの場合に限り、残る光札と同じ月の光札以外の札（「四光影」「五光影」）を抽出
+    // 赤タン・青タンが割れていない間、まだ誰にも取られていない対象月（赤タン:松/梅/桜、青タン:牡丹/菊/紅葉）の短冊以外の札（「影」）を抽出
+    // あわせて、四光チョン・五光チョンの場合に限り、まだ誰にも取られていない光札と同じ月の光札以外の札（「四光影」「五光影」）を抽出
     function getChonShadowCards(cards) {
       if (state.phase !== 'play') return { redShadow: [], blueShadow: [], shikoShadow: [], gokoShadow: [] };
-      const redMonths = new Set([0, 1, 2]);
-      const blueMonths = new Set([5, 8, 9]);
+      const redAllMonths = [0, 1, 2];
+      const blueAllMonths = [5, 8, 9];
       const dryPikaMonths = [0, 2, 7, 11];
       const allPikaMonths = [0, 2, 7, 10, 11];
 
       const activePlayers = state.players.filter(p => !p.folded);
+      const allCaptured = activePlayers.flatMap(p => p.captured);
+
+      // 既に誰かの取札になっている赤短・青短・光札の月を収集
+      const takenRedMonths = new Set(allCaptured.filter(c => c.type === 'tan' && c.tanColor === 'red').map(c => c.month));
+      const takenBlueMonths = new Set(allCaptured.filter(c => c.type === 'tan' && c.tanColor === 'blue').map(c => c.month));
+      const takenPikaMonths = new Set(allCaptured.filter(c => c.type === 'pika').map(c => c.month));
+
+      // まだ取られていない赤短・青短の月のみ影の対象とする
+      const redMonths = new Set(redAllMonths.filter(m => !takenRedMonths.has(m)));
+      const blueMonths = new Set(blueAllMonths.filter(m => !takenBlueMonths.has(m)));
 
       // 五光チョン判定（誰かが光札4枚所持）
       let gokoTargetMonths = new Set();
       const gokoChonHolder = activePlayers.find(p => p.captured.filter(c => c.type === 'pika').length === 4);
       if (gokoChonHolder) {
-        const hasMonths = new Set(gokoChonHolder.captured.filter(c => c.type === 'pika').map(c => c.month));
         allPikaMonths.forEach(m => {
-          if (!hasMonths.has(m)) gokoTargetMonths.add(m);
+          if (!takenPikaMonths.has(m)) gokoTargetMonths.add(m);
         });
       }
 
@@ -1769,17 +1778,16 @@
       let shikoTargetMonths = new Set();
       const shikoChonHolder = activePlayers.find(p => p.captured.filter(c => c.type === 'pika' && c.month !== 10).length === 3);
       if (shikoChonHolder && !gokoChonHolder) {
-        const hasMonths = new Set(shikoChonHolder.captured.filter(c => c.type === 'pika' && c.month !== 10).map(c => c.month));
         dryPikaMonths.forEach(m => {
-          if (!hasMonths.has(m)) shikoTargetMonths.add(m);
+          if (!takenPikaMonths.has(m)) shikoTargetMonths.add(m);
         });
       }
 
       return {
-        redShadow: !state.brokenShown.has('red')
+        redShadow: (!state.brokenShown.has('red') && redMonths.size > 0)
           ? cards.filter(c => redMonths.has(c.month) && !(c.type === 'tan' && c.tanColor === 'red')).sort((a, b) => a.month - b.month || a.col - b.col)
           : [],
-        blueShadow: !state.brokenShown.has('blue')
+        blueShadow: (!state.brokenShown.has('blue') && blueMonths.size > 0)
           ? cards.filter(c => blueMonths.has(c.month) && !(c.type === 'tan' && c.tanColor === 'blue')).sort((a, b) => a.month - b.month || a.col - b.col)
           : [],
         shikoShadow: shikoTargetMonths.size > 0
