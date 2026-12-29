@@ -243,24 +243,22 @@
     <div id="action-area" class="hidden bg-amber-950/85 border border-amber-400/50 rounded-xl p-2.5 text-center shadow-lg"></div>
   </main>
 
-  <!-- 自分のエリア -->
+  <!-- 自分のエリア（2段構成＋自動折り返し） -->
   <footer id="player-box-0" class="bg-black/40 border-t-2 border-amber-200/25 px-2 pt-2 pb-3 transition-all">
-    <div class="max-w-lg mx-auto">
-      <div class="flex items-center justify-between gap-2 mb-1.5">
-        <div class="flex items-center gap-1.5 min-w-0">
+    <div class="max-w-lg mx-auto space-y-1.5">
+      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <div class="flex flex-wrap items-center gap-1.5 min-w-0">
           <span id="my-role-badge" class="px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 font-bold text-[10px] hidden">親</span>
-          <span class="text-xs font-bold text-white truncate">あなた</span>
-          <span id="my-money" class="text-xs font-extrabold text-amber-300">50貫</span>
-          <span id="my-teyaku-badge" class="hidden px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-300/60 text-amber-200 font-bold text-[10px] truncate"></span>
+          <span class="text-xs font-bold text-white whitespace-nowrap">あなた</span>
+          <span id="my-money" class="text-xs font-extrabold text-amber-300 whitespace-nowrap">50貫</span>
+          <span id="my-teyaku-badge" class="hidden px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-300/60 text-amber-200 font-bold text-[10px]"></span>
         </div>
-        <div class="flex items-center gap-1.5">
-          <div id="my-mini-area" class="flex items-center gap-0.5"></div>
-          <button id="my-capture-btn" onclick="openCaptureModal(0)" class="px-2 py-0.5 rounded bg-emerald-800/90 border border-emerald-400/40 text-[10px] font-bold text-emerald-100 whitespace-nowrap">
-            取り札 (0枚/0点)
-          </button>
-        </div>
+        <button id="my-capture-btn" onclick="openCaptureModal(0)" class="px-2 py-0.5 rounded bg-emerald-800/90 border border-emerald-400/40 text-[10px] font-bold text-emerald-100 whitespace-nowrap shrink-0">
+          取り札 (0枚/0点)
+        </button>
       </div>
-      <div id="my-hand" class="flex items-center justify-center gap-1 pt-2 pb-1 min-h-[104px]"></div>
+      <div id="my-mini-area" class="flex flex-wrap items-center gap-y-1"></div>
+      <div id="my-hand" class="flex items-center justify-center gap-1 pt-1 pb-1 min-h-[100px]"></div>
     </div>
   </footer>
 
@@ -449,7 +447,6 @@
       if (cardsEl) {
         const relCards = getDekiyakuCards(dekiList, capturedCards);
         if (relCards.length > 0) {
-          // 枚数が多い場合（素十六など）は少しコンパクトに並べる
           const isMany = relCards.length >= 8;
           const styleExtra = isMany
             ? 'transform:scale(0.58); margin:-14px -9px;'
@@ -532,6 +529,24 @@
       return list;
     }
 
+    // 他のプレイヤーが柳（小野道風）を取ったため「四光」が確定したか判定
+    function findConfirmedShikoWinnerIdx() {
+      const activePlayers = state.players
+        .map((p, idx) => ({ p, idx }))
+        .filter(({ p }) => !p.folded);
+      const willowOwner = activePlayers.find(({ p }) =>
+        p.captured.some(c => c.type === 'pika' && c.month === 10)
+      );
+      if (!willowOwner) return -1;
+      const shikoHolder = activePlayers.find(({ p }) =>
+        p.captured.filter(c => c.type === 'pika' && c.month !== 10).length >= 4
+      );
+      if (shikoHolder && shikoHolder.idx !== willowOwner.idx) {
+        return shikoHolder.idx;
+      }
+      return -1;
+    }
+
     // 赤タン・青タンが「割れた」（対象札を取ったプレイヤーが2人以上）カットイン
     async function showBrokenCutin(text) {
       const overlay = document.getElementById('broken-overlay');
@@ -565,20 +580,19 @@
     // 2. マスタデータ（48枚・4×12スプライト座標）
     // =========================================================================
     const MONTHS = ['松', '梅', '桜', '藤', '菖蒲', '牡丹', '萩', '芒', '菊', '紅葉', '柳', '桐'];
-    // 各月の花をイメージした和風テーブルカラー（伝統色ベースの落ち着いたグラデーション）
     const MONTH_THEMES = [
-      'radial-gradient(circle at 50% 35%, #235942 0%, #143628 70%, #0d241b 100%)', // 1月 松（松葉色）
-      'radial-gradient(circle at 50% 35%, #6b2d3c 0%, #421822 70%, #260d13 100%)', // 2月 梅（紅梅・臙脂）
-      'radial-gradient(circle at 50% 35%, #6e3b4e 0%, #42202d 70%, #241018 100%)', // 3月 桜（蘇芳・暗桃）
-      'radial-gradient(circle at 50% 35%, #4b3a69 0%, #2c2042 70%, #181126 100%)', // 4月 藤（藤紫・滅紫）
-      'radial-gradient(circle at 50% 35%, #2c3e6b 0%, #182545 70%, #0c1429 100%)', // 5月 菖蒲（杜若・勝色）
-      'radial-gradient(circle at 50% 35%, #6e2642 0%, #451427 70%, #260a15 100%)', // 6月 牡丹（深蘇芳）
-      'radial-gradient(circle at 50% 35%, #5c3a4f 0%, #38202f 70%, #1f101a 100%)', // 7月 萩（葡萄色）
-      'radial-gradient(circle at 50% 35%, #6b5626 0%, #423414 70%, #241c09 100%)', // 8月 芒（黄金・暗茶）
-      'radial-gradient(circle at 50% 35%, #734b1e 0%, #472c0f 70%, #261606 100%)', // 9月 菊（朽葉・琥珀）
-      'radial-gradient(circle at 50% 35%, #752c22 0%, #4a1811 70%, #290b07 100%)', // 10月 紅葉（海老茶）
-      'radial-gradient(circle at 50% 35%, #1e4b52 0%, #102e33 70%, #081a1d 100%)', // 11月 柳（藍・鉄紺）
-      'radial-gradient(circle at 50% 35%, #3a3245 0%, #211c29 70%, #120f17 100%)', // 12月 桐（紫紺・墨）
+      'radial-gradient(circle at 50% 35%, #235942 0%, #143628 70%, #0d241b 100%)', // 1月 松
+      'radial-gradient(circle at 50% 35%, #6b2d3c 0%, #421822 70%, #260d13 100%)', // 2月 梅
+      'radial-gradient(circle at 50% 35%, #6e3b4e 0%, #42202d 70%, #241018 100%)', // 3月 桜
+      'radial-gradient(circle at 50% 35%, #4b3a69 0%, #2c2042 70%, #181126 100%)', // 4月 藤
+      'radial-gradient(circle at 50% 35%, #2c3e6b 0%, #182545 70%, #0c1429 100%)', // 5月 菖蒲
+      'radial-gradient(circle at 50% 35%, #6e2642 0%, #451427 70%, #260a15 100%)', // 6月 牡丹
+      'radial-gradient(circle at 50% 35%, #5c3a4f 0%, #38202f 70%, #1f101a 100%)', // 7月 萩
+      'radial-gradient(circle at 50% 35%, #6b5626 0%, #423414 70%, #241c09 100%)', // 8月 芒
+      'radial-gradient(circle at 50% 35%, #734b1e 0%, #472c0f 70%, #261606 100%)', // 9月 菊
+      'radial-gradient(circle at 50% 35%, #752c22 0%, #4a1811 70%, #290b07 100%)', // 10月 紅葉
+      'radial-gradient(circle at 50% 35%, #1e4b52 0%, #102e33 70%, #081a1d 100%)', // 11月 柳
+      'radial-gradient(circle at 50% 35%, #3a3245 0%, #211c29 70%, #120f17 100%)', // 12月 桐
     ];
     let spriteFailed = false;
     (function checkSprite() {
@@ -663,12 +677,10 @@
       return cards.reduce((s, c) => s + c.points, 0);
     }
 
-    // 雨（柳・11月, month === 10）の札は役判定時にカス（1点）としても扱える特例
     function isKasuLike(c) {
       return c.type === 'kasu' || c.month === 10;
     }
 
-    // フケ判定用点数（雨の札はすべて1点として計算）
     function fukePoints(cards) {
       return cards.reduce((s, c) => s + (c.month === 10 ? 1 : c.points), 0);
     }
@@ -677,7 +689,6 @@
       return new Promise(r => setTimeout(r, ms));
     }
 
-    // 自分が降りてCOM3人だけで花合わせを行うときは4倍速で進行
     function isFastForward() {
       return state.phase === 'play' && state.players[0] && state.players[0].folded;
     }
@@ -693,9 +704,9 @@
       yearNum: 1,
       monthNum: 1,
       oyaIdx: 0,
-      preNotes: [], // 事前の内訳ログ（おりる・買う）
-      yearlyHistory: [], // 各月終了時の持ち金スナップショット [{ year, month, mons: [p0, p1, p2, p3] }]
-      phase: 'init', // 'declare' | 'reveal' | 'play' | 'roundEnd' | 'gameEnd'
+      preNotes: [],
+      yearlyHistory: [],
+      phase: 'init',
       turnIdx: 0,
       declareOrder: [],
       declareStep: 0,
@@ -734,7 +745,7 @@
       if (blueTan >= 3) list.push({ name: '青タン', kan: 8 });
       if (allTan >= 7) list.push({ name: '七タン', kan: 8 });
       if (allPika >= 5) list.push({ name: '五光', kan: 16 });
-      else if (dryPika >= 4) list.push({ name: '四光', kan: 12 });
+      else if (dryPika >= 4 && (isTeyakuCheck || isRoundEnd)) list.push({ name: '四光', kan: 12 });
 
       if (!isTeyakuCheck) {
         if (kasuCount >= 16) list.push({ name: '素十六', kan: 16 + (kasuCount - 16) });
@@ -754,7 +765,6 @@
       const allIds = hand.map(c => c.id);
       const kasuIds = kasu.map(c => c.id);
 
-      // 通常のカスを優先し、足りない分だけ雨（柳）のカス扱い札で補うヘルパー
       const pickKasu = (count) => {
         const normalKasu = kasu.filter(c => c.type === 'kasu');
         const willowKasu = kasu.filter(c => c.type !== 'kasu');
@@ -770,7 +780,6 @@
       } else if (tan.length === 1 && kasu.length === 6) {
         results.push({ name: 'タン一', kan: 4, revealIds: kasuIds });
       } else if (tan.length >= 2 && tan.length + kasu.length === 7) {
-        // 赤（タン2枚以上＋残りカス ※タンは非公開、通常のカス優先で5枚を公開）
         const revealCards = pickKasu(Math.min(5, kasu.length));
         results.push({ name: '赤', kan: 3, revealIds: revealCards.map(c => c.id) });
       }
@@ -804,7 +813,17 @@
 
       const zoro = evaluateDekiyaku(hand, true, false);
       zoro.forEach(z => {
-        results.push({ name: `ゾロ(${z.name})`, kan: z.kan, revealIds: allIds });
+        let revIds = allIds;
+        if (z.name === '赤タン') {
+          revIds = hand.filter(c => c.type === 'tan' && c.tanColor === 'red').map(c => c.id);
+        } else if (z.name === '青タン') {
+          revIds = hand.filter(c => c.type === 'tan' && c.tanColor === 'blue').map(c => c.id);
+        } else if (z.name === '四光') {
+          revIds = hand.filter(c => c.type === 'pika' && c.month !== 10).map(c => c.id);
+        } else if (z.name === '五光') {
+          revIds = hand.filter(c => c.type === 'pika').map(c => c.id);
+        }
+        results.push({ name: `ゾロ(${z.name})`, kan: z.kan, revealIds: revIds });
       });
 
       return results;
@@ -867,20 +886,17 @@
       state.declareOrder = order;
       state.declareStep = 0;
 
-      // 配札（各7枚）
       for (let r = 0; r < 7; r++) {
         order.forEach(idx => {
           state.players[idx].hand.push(state.deck.pop());
         });
       }
-      // 場札（6枚）
       for (let i = 0; i < 6; i++) {
         state.field.push(state.deck.pop());
       }
 
       const oya = state.players[state.oyaIdx];
 
-      // 手役判定
       state.players.forEach(p => {
         p.hand.sort((a, b) => a.month - b.month || a.col - b.col);
         p.teyakuCandidates = evaluateTeyakuCandidates(p.hand);
@@ -908,7 +924,6 @@
       if (state.phase !== 'declare') return;
       const activePlayers = state.players.filter(p => !p.folded);
       if (activePlayers.length <= 3) {
-        // おりた人の手札を山札に戻してシャッフル（3人で48枚すべて消化できるようにする）
         state.players.forEach(p => {
           if (p.folded && p.hand.length > 0) {
             state.deck.push(...p.hand);
@@ -934,15 +949,20 @@
           const sumKan = biki.teyaku.reduce((s, t) => s + t.kan, 0);
           buyMon = Math.round((sumKan * 6) / 2);
           reasonText = `手役：${biki.teyaku.map(t => `${t.name}(${t.kan}貫)`).join('・')}`;
-          // ビキ（おりて買う）の手役公開ルール：
-          // 三本・手四・喰付・二・二・三・三・三・一 は役成立に関わる札のみ公開
-          // 赤・タン一・十一・ピカ一・カラス・キンキラ（およびゾロ等）はすべて公開
-          const partialOnlyNames = new Set(['三本', '手四', '喰付', '二・二・三', '三・三・一']);
+          // おりて手役を買ってもらうときの公開条件：
+          // 三本・手四・喰付・二・二・三・三・三・一・ゾロ(赤タン/青タン/四光/五光) → 役成立に関わる札のみ公開
+          // 赤・タン一・十一・ピカ一・カラス・キンキラ（およびゾロ(七タン)）→ すべて公開
+          const partialOnlyNames = new Set([
+            '三本', '手四', '喰付', '二・二・三', '三・三・一',
+            'ゾロ(赤タン)', 'ゾロ(青タン)', 'ゾロ(四光)', 'ゾロ(五光)',
+          ]);
           const needsAllReveal = biki.teyaku.some(t => !partialOnlyNames.has(t.name));
           if (needsAllReveal) {
             biki.hand.forEach(c => highlightIds.add(c.id));
           } else {
-            biki.teyaku.forEach(t => (t.revealIds || []).forEach(id => highlightIds.add(id)));
+            biki.teyaku.forEach(t => {
+              (t.revealIds || []).forEach(id => highlightIds.add(id));
+            });
           }
         } else if (valueCards.length >= 2) {
           buyMon = valueCards.length * 3;
@@ -951,7 +971,7 @@
         }
 
         if (buyMon > 0) {
-          const each = buyMon; // ルールの価格は1人あたりの支払い
+          const each = buyMon;
           const totalBuy = each * 3;
           payList.forEach(idx => {
             state.players[idx].mon -= each;
@@ -965,7 +985,6 @@
           setLog(`${biki.name}が「買う」(各${formatAbsMon(each)} / 合計${formatAbsMon(totalBuy)})。`);
           state.preNotes.push(`買い：${biki.name}（各${formatAbsMon(each)}・計${formatAbsMon(totalBuy)}）`);
 
-          // 山札へ戻す前に値付けに関係する札をモーダルで表示
           const modal = document.getElementById('modal-content');
           let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${biki.name}：「買う」</h2>
             <p class="text-xs text-center text-emerald-200 font-bold mb-2">${reasonText}（各${formatAbsMon(each)}支払い / 計${formatAbsMon(totalBuy)}）</p>
@@ -1054,7 +1073,6 @@
     }
 
     function finishBikiAndReveal() {
-      // おりた人（ビキを含む）の手札を山札に戻してシャッフル
       state.players.forEach(p => {
         if (p.folded && p.hand.length > 0) {
           state.deck.push(...p.hand);
@@ -1105,7 +1123,6 @@
       renderAll();
     }
 
-    // タン一・十一・ピカ一の伏せ札の配置作法、および伏せ札の月順予測を防ぐ並び替え
     function getTeyakuDisplayOrder(p) {
       const names = (p.teyaku || []).map(t => t.name);
       const isPikaIchi = names.includes('ピカ一');
@@ -1114,13 +1131,11 @@
 
       if (rev.length === 0) return p.hand;
 
-      // ピカ一：伏せ札1枚を真ん中に配置
       if (isPikaIchi && hidden.length === 1) {
         const mid = Math.floor(rev.length / 2);
         return [...rev.slice(0, mid), hidden[0], ...rev.slice(mid)];
       }
 
-      // それ以外（三本・赤・タン一・十一・喰付・手四など）：公開札を左に寄せ、伏せ札を右側にまとめる
       return [...rev, ...hidden];
     }
 
@@ -1288,7 +1303,6 @@
 
       await resolveSinglePlay(pIdx, card, source);
 
-      // 手札で取り札が発生した場合、山札を引く前に回収して出来役を判定する
       if (source === 'hand' && state.pendingCaptures.length > 0) {
         await wait(speedMs(380));
         const lastPair = state.pendingCaptures[state.pendingCaptures.length - 1];
@@ -1314,6 +1328,15 @@
           finishRound(pIdx, deki);
           return;
         }
+        const confirmedShikoIdx = findConfirmedShikoWinnerIdx();
+        if (confirmedShikoIdx >= 0) {
+          const shikoPlayer = state.players[confirmedShikoIdx];
+          const shikoDeki = [{ name: '四光', kan: 12 }];
+          await showDekiyakuCutin(shikoPlayer.name, shikoDeki, shikoPlayer.captured);
+          state.isAnimating = false;
+          finishRound(confirmedShikoIdx, shikoDeki);
+          return;
+        }
         const chons = evaluateChon(p.captured);
         const newChons = chons.filter(name => !p.chonShown.has(name));
         if (newChons.length > 0) {
@@ -1335,7 +1358,6 @@
         const pairEl = document.querySelector(`#field-area [data-pair-id="pair-${lastPair.targetId}"]`);
         const fromRect = pairEl ? pairEl.getBoundingClientRect() : getFieldCenterRect();
 
-        // アニメーション中は元の位置の隙間を詰めないよう非表示にするだけ
         document.querySelectorAll('#field-area [data-pair-id]').forEach(el => {
           el.style.visibility = 'hidden';
         });
@@ -1343,7 +1365,6 @@
         const capturedAll = state.pendingCaptures.flatMap(pc => pc.cards);
         await animateMatchAndCapture(pIdx, capturedAll, fromRect);
 
-        // アニメーション完了後に場札から取り除いて隙間を詰める
         state.field = state.field.filter(c => !c.pendingPair);
         state.pendingCaptures = [];
         p.captured.push(...capturedAll);
@@ -1354,6 +1375,15 @@
           await showDekiyakuCutin(p.name, deki, p.captured);
           state.isAnimating = false;
           finishRound(pIdx, deki);
+          return;
+        }
+        const confirmedShikoIdx = findConfirmedShikoWinnerIdx();
+        if (confirmedShikoIdx >= 0) {
+          const shikoPlayer = state.players[confirmedShikoIdx];
+          const shikoDeki = [{ name: '四光', kan: 12 }];
+          await showDekiyakuCutin(shikoPlayer.name, shikoDeki, shikoPlayer.captured);
+          state.isAnimating = false;
+          finishRound(confirmedShikoIdx, shikoDeki);
           return;
         }
         const chons = evaluateChon(p.captured);
@@ -1404,6 +1434,17 @@
       const activeIdxs = state.players.map((p, i) => (!p.folded ? i : -1)).filter(i => i >= 0);
 
       if (winnerIdx === -1) {
+        const shikoIdx = activeIdxs.find(i =>
+          evaluateDekiyaku(state.players[i].captured, false, true).some(d => d.name === '四光')
+        );
+        if (shikoIdx !== undefined) {
+          winnerIdx = shikoIdx;
+          dekiList = [{ name: '四光', kan: 12 }];
+          await showDekiyakuCutin(state.players[shikoIdx].name, dekiList, state.players[shikoIdx].captured);
+        }
+      }
+
+      if (winnerIdx === -1) {
         const fukeIdx = activeIdxs.find(i => fukePoints(state.players[i].captured) <= 20);
         if (fukeIdx !== undefined) {
           winnerIdx = fukeIdx;
@@ -1448,7 +1489,6 @@
           if (t.cond === 'over88' && pts < 88) return;
           let effKan = t.kan;
           let label = t.name;
-          // 飛び込み：手役に「三本」があり、4枚目の同月札を取っていたら+1貫
           if (t.name === '三本' && t.month !== undefined) {
             const countSame = p.captured.filter(c => c.month === t.month).length;
             if (countSame === 4) {
@@ -1482,14 +1522,12 @@
           nextOya = idx;
         }
       });
-      // 月ごとの勝利回数（その月の収支がトップの人に+1、同点は全員+1）
       state.players.forEach((p, idx) => {
         if (roundDeltas[idx] === bestDelta) {
           p.stats.winCount = (p.stats.winCount || 0) + 1;
         }
       });
 
-      // この月の終了時点の持ち金をプレイヤー名ベースで記録（2年目の席順シャッフル対策）
       const monsByName = {};
       state.players.forEach(p => { monsByName[p.name] = p.mon; });
       state.yearlyHistory.push({
@@ -1547,17 +1585,13 @@
       renderAll();
     }
 
-    // 1年終了後の総決算モーダル（持ち金推移・Stats・CSVダウンロード・2年目引き継ぎ）
     function showYearlySummaryModal() {
       const fixedNames = ['あなた', '太郎', '次郎', '花子'];
       const pByName = {};
       state.players.forEach(p => { pByName[p.name] = p; });
 
-      // 優勝判定（最終持ち金が最も高い人）
       const maxMon = Math.max(...fixedNames.map(n => pByName[n].mon));
       const winners = fixedNames.filter(n => pByName[n].mon === maxMon);
-
-      // 今年の1〜12月の履歴を抽出
       const thisYearRows = state.yearlyHistory.filter(r => r.year === state.yearNum);
 
       let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${state.yearNum}年目 総決算</h2>
@@ -1579,7 +1613,6 @@
         </tr>`;
       });
 
-      // Stats 行（月別推移の下、手役の回数の上に「勝利回数」）
       html += `<tr class="border-t-2 border-amber-300/40 border-b border-white/10 bg-black/20">
         <td class="py-1 pr-1 font-bold text-amber-200 whitespace-nowrap">勝利回数</td>
         ${fixedNames.map(n => `<td class="py-1 px-1 text-right font-bold whitespace-nowrap">${pByName[n].stats.winCount || 0}回</td>`).join('')}
@@ -1632,7 +1665,6 @@
       lines.push(['手札を買わせた回数', ...fixedNames.map(n => `${pByName[n].stats.buyCount}回`)].join(','));
       lines.push(['手札の売り買いの収支', ...fixedNames.map(n => formatMon(pByName[n].stats.buyMon))].join(','));
 
-      // Excelで文字化けしないようUTF-8 BOMを付与
       const bom = '\uFEFF';
       const blob = new Blob([bom + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
@@ -1649,7 +1681,6 @@
       ensureAudioCtx();
       state.yearNum += 1;
       state.monthNum = 1;
-      // 持ち金とStatsはそのまま保持し、席順（CPU3人）と最初の親をシャッフル
       const me = state.players.find(p => !p.isCpu);
       const cpus = shuffle(state.players.filter(p => p.isCpu));
       state.players = [me, ...cpus];
@@ -1707,7 +1738,6 @@
         const monthName = playedCard ? MONTHS[playedCard.month] : '';
         setLog(`${sourceLabel}（${monthName}）と合う場札をタップしてください。`);
 
-        // 山札の上に引いた札（または出した札）を表示
         const preview = document.getElementById('deck-drawn-preview');
         if (preview && playedCard) {
           preview.innerHTML = `
@@ -1751,38 +1781,55 @@
     // =========================================================================
     // 9. 描画
     // =========================================================================
-    // 赤タン・青タンが割れていない間、まだ取られていない対象月の札（「影」）を抽出
+    // 赤タン・青タンが割れていない間、対象月（赤タン:松/梅/桜、青タン:牡丹/菊/紅葉）の短冊以外の札（「影」）を抽出
+    // あわせて、四光チョン・五光チョンの場合に限り、残る光札と同じ月の光札以外の札（「四光影」「五光影」）を抽出
     function getChonShadowCards(cards) {
-      if (state.phase !== 'play') return { redShadow: [], blueShadow: [] };
-      const allActive = state.players.filter(p => !p.folded);
+      if (state.phase !== 'play') return { redShadow: [], blueShadow: [], shikoShadow: [], gokoShadow: [] };
+      const redMonths = new Set([0, 1, 2]);
+      const blueMonths = new Set([5, 8, 9]);
+      const dryPikaMonths = [0, 2, 7, 11];
+      const allPikaMonths = [0, 2, 7, 10, 11];
 
-      let redShadow = [];
-      if (!state.brokenShown.has('red')) {
-        const takenRedMonths = new Set(
-          allActive.flatMap(p => p.captured.filter(c => c.type === 'tan' && c.tanColor === 'red').map(c => c.month))
-        );
-        const remainingRedMonths = [0, 1, 2].filter(m => !takenRedMonths.has(m));
-        redShadow = cards
-          .filter(c => remainingRedMonths.includes(c.month) && !(c.type === 'tan' && c.tanColor === 'red'))
-          .sort((a, b) => a.month - b.month || a.col - b.col);
+      const activePlayers = state.players.filter(p => !p.folded);
+
+      // 五光チョン判定（誰かが光札4枚所持）
+      let gokoTargetMonths = new Set();
+      const gokoChonHolder = activePlayers.find(p => p.captured.filter(c => c.type === 'pika').length === 4);
+      if (gokoChonHolder) {
+        const hasMonths = new Set(gokoChonHolder.captured.filter(c => c.type === 'pika').map(c => c.month));
+        allPikaMonths.forEach(m => {
+          if (!hasMonths.has(m)) gokoTargetMonths.add(m);
+        });
       }
 
-      let blueShadow = [];
-      if (!state.brokenShown.has('blue')) {
-        const takenBlueMonths = new Set(
-          allActive.flatMap(p => p.captured.filter(c => c.type === 'tan' && c.tanColor === 'blue').map(c => c.month))
-        );
-        const remainingBlueMonths = [5, 8, 9].filter(m => !takenBlueMonths.has(m));
-        blueShadow = cards
-          .filter(c => remainingBlueMonths.includes(c.month) && !(c.type === 'tan' && c.tanColor === 'blue'))
-          .sort((a, b) => a.month - b.month || a.col - b.col);
+      // 四光チョン判定（誰かが雨以外の光札3枚所持、かつ五光チョンでない場合）
+      let shikoTargetMonths = new Set();
+      const shikoChonHolder = activePlayers.find(p => p.captured.filter(c => c.type === 'pika' && c.month !== 10).length === 3);
+      if (shikoChonHolder && !gokoChonHolder) {
+        const hasMonths = new Set(shikoChonHolder.captured.filter(c => c.type === 'pika' && c.month !== 10).map(c => c.month));
+        dryPikaMonths.forEach(m => {
+          if (!hasMonths.has(m)) shikoTargetMonths.add(m);
+        });
       }
 
-      return { redShadow, blueShadow };
+      return {
+        redShadow: !state.brokenShown.has('red')
+          ? cards.filter(c => redMonths.has(c.month) && !(c.type === 'tan' && c.tanColor === 'red')).sort((a, b) => a.month - b.month || a.col - b.col)
+          : [],
+        blueShadow: !state.brokenShown.has('blue')
+          ? cards.filter(c => blueMonths.has(c.month) && !(c.type === 'tan' && c.tanColor === 'blue')).sort((a, b) => a.month - b.month || a.col - b.col)
+          : [],
+        shikoShadow: shikoTargetMonths.size > 0
+          ? cards.filter(c => shikoTargetMonths.has(c.month) && c.type !== 'pika').sort((a, b) => a.month - b.month || a.col - b.col)
+          : [],
+        gokoShadow: gokoTargetMonths.size > 0
+          ? cards.filter(c => gokoTargetMonths.has(c.month) && c.type !== 'pika').sort((a, b) => a.month - b.month || a.col - b.col)
+          : [],
+      };
     }
 
     function renderMiniCardsHtml(cards) {
-      const { redShadow, blueShadow } = getChonShadowCards(cards);
+      const { redShadow, blueShadow, shikoShadow, gokoShadow } = getChonShadowCards(cards);
       const groups = [
         { label: 'ピカ', list: cards.filter(c => c.type === 'pika').sort((a, b) => a.month - b.month) },
         { label: '赤',   list: cards.filter(c => c.type === 'tan' && c.tanColor === 'red').sort((a, b) => a.month - b.month) },
@@ -1790,6 +1837,8 @@
         { label: 'タン', list: cards.filter(c => c.type === 'tan' && c.tanColor !== 'red' && c.tanColor !== 'blue').sort((a, b) => a.month - b.month) },
         { label: '赤タン影', list: redShadow },
         { label: '青タン影', list: blueShadow },
+        { label: '四光影', list: shikoShadow },
+        { label: '五光影', list: gokoShadow },
       ].filter(g => g.list.length > 0);
 
       if (groups.length === 0) return '';
@@ -1802,18 +1851,15 @@
     }
 
     function renderAll() {
-      // 各月の和風テーマカラーを適用
       const themeBg = MONTH_THEMES[(state.monthNum - 1) % 12];
       document.documentElement.style.setProperty('--felt-bg', themeBg);
 
       document.getElementById('month-badge').textContent = `${state.monthNum}月`;
       document.getElementById('deck-count').textContent = state.deck.length;
 
-      // 花合わせに参加している3人の中で最後の人が「ピキ」
       const activeInOrder = state.declareOrder.filter(idx => !state.players[idx].folded);
       const pikiIdx = activeInOrder.length > 0 ? activeInOrder[activeInOrder.length - 1] : (state.oyaIdx + 3) % 4;
 
-      // 反時計回りの座順に見えるよう、CPUを左から [3, 2, 1] の順で並べる（右上が自分の次の番）
       const cpuBar = document.getElementById('cpu-bar');
       cpuBar.innerHTML = [3, 2, 1].map(idx => {
         const p = state.players[idx];
@@ -1947,6 +1993,7 @@
     function openCaptureModal(pIdx) {
       const p = state.players[pIdx];
       const modal = document.getElementById('modal-content');
+      const overlay = document.getElementById('modal-overlay');
       const groups = [
         { key: 'pika', label: 'ピカ', cards: p.captured.filter(c => c.type === 'pika').sort((a, b) => a.month - b.month) },
         { key: 'tane', label: 'タネ', cards: p.captured.filter(c => c.type === 'tane').sort((a, b) => a.month - b.month) },
@@ -1973,7 +2020,6 @@
         ${cardsHtml}
         <button onclick="closeModal()" class="w-full mt-3 py-1.5 rounded-xl bg-amber-400 text-stone-950 font-bold text-xs">閉じる</button>
       `;
-      const overlay = document.getElementById('modal-overlay');
       overlay.onclick = (e) => {
         if (e.target === overlay) closeModal();
       };
@@ -2019,7 +2065,6 @@
 
     function startFromTitle() {
       ensureAudioCtx();
-      // ゲーム開始時に座順（CPU3人の並び）と最初の親をシャッフル
       const me = state.players[0];
       const cpus = shuffle(state.players.slice(1));
       state.players = [me, ...cpus];
