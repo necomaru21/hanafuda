@@ -899,8 +899,8 @@
       const fPts = fukePoints(cards);
 
       if (redTan >= 3) list.push({ name: '赤タン', kan: 8 });
-      if (blueTan >= 3) list.push({ name: '青タン', kan: 8 });
-      if (allTan >= 7) list.push({ name: '七タン', kan: 8 });
+      else if (blueTan >= 3) list.push({ name: '青タン', kan: 8 });
+      else if (allTan >= 7) list.push({ name: '七タン', kan: 8 });
       if (allPika >= 5) list.push({ name: '五光', kan: 16 });
       else if (dryPika >= 4 && (isTeyakuCheck || isRoundEnd)) list.push({ name: '四光', kan: 12 });
 
