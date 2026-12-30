@@ -189,8 +189,17 @@
       85% { transform: scale(1); opacity: 1; }
       100% { transform: scale(1.08); opacity: 0; }
     }
+    @keyframes dekiyaku-hold {
+      0% { transform: scale(2.2); opacity: 0; filter: blur(6px); }
+      28% { transform: scale(0.95); opacity: 1; filter: blur(0); }
+      45% { transform: scale(1.04); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
     .dekiyaku-banner {
       animation: dekiyaku-pop 1.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .dekiyaku-banner-hold {
+      animation: dekiyaku-hold 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
   </style>
 </head>
@@ -268,12 +277,15 @@
   </div>
 
   <!-- 出来役成立カットイン -->
-  <div id="dekiyaku-overlay" class="hidden fixed inset-0 z-[60] pointer-events-none flex items-center justify-center bg-black/45">
-    <div id="dekiyaku-banner" class="dekiyaku-banner w-full py-6 px-4 bg-gradient-to-r from-transparent via-amber-950/95 to-transparent border-y-2 border-amber-300/90 text-center shadow-[0_0_40px_rgba(250,204,21,0.45)]">
+  <div id="dekiyaku-overlay" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/55">
+    <div id="dekiyaku-banner" class="dekiyaku-banner-hold w-full py-6 px-4 bg-gradient-to-r from-transparent via-amber-950/95 to-transparent border-y-2 border-amber-300/90 text-center shadow-[0_0_40px_rgba(250,204,21,0.45)]">
       <div id="dekiyaku-player" class="text-sm font-bold text-amber-200 tracking-widest mb-1"></div>
       <div id="dekiyaku-title" class="text-4xl font-black text-amber-300 tracking-widest drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]" style="font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;"></div>
       <div id="dekiyaku-cards" class="flex flex-wrap items-center justify-center gap-1 mt-2.5 max-w-md mx-auto"></div>
       <div id="dekiyaku-sub" class="text-xs font-extrabold text-emerald-200 mt-1.5 tracking-wider"></div>
+      <div class="mt-4">
+        <button id="dekiyaku-confirm-btn" class="px-8 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm shadow-lg active:scale-[0.98] transition">確認</button>
+      </div>
     </div>
   </div>
 
@@ -432,16 +444,63 @@
       return result.sort((a, b) => a.month - b.month || a.col - b.col);
     }
 
+    // カットインの色テーマ判定（赤タン系=赤 / 青タン系=青 / 七タン系=紫 / 四光・五光・その他・複数同時=黄（金））
+    function getCutinThemeByNames(names) {
+      if (names.length >= 2) {
+        return {
+          bannerClass: 'via-amber-950/95 border-amber-300/90 shadow-[0_0_40px_rgba(250,204,21,0.45)]',
+          playerClass: 'text-amber-200',
+          titleClass: 'text-amber-300',
+        };
+      }
+      const joined = names.join('・');
+      if (joined.includes('赤タン')) {
+        return {
+          bannerClass: 'via-rose-950/95 border-rose-400/90 shadow-[0_0_36px_rgba(244,63,94,0.45)]',
+          playerClass: 'text-rose-200',
+          titleClass: 'text-rose-300',
+        };
+      }
+      if (joined.includes('青タン')) {
+        return {
+          bannerClass: 'via-blue-950/95 border-sky-400/90 shadow-[0_0_36px_rgba(56,189,248,0.45)]',
+          playerClass: 'text-sky-200',
+          titleClass: 'text-sky-300',
+        };
+      }
+      if (joined.includes('七タン')) {
+        return {
+          bannerClass: 'via-purple-950/95 border-purple-400/90 shadow-[0_0_36px_rgba(192,132,252,0.45)]',
+          playerClass: 'text-purple-200',
+          titleClass: 'text-purple-300',
+        };
+      }
+      return {
+        bannerClass: 'via-amber-950/95 border-amber-300/90 shadow-[0_0_40px_rgba(250,204,21,0.45)]',
+        playerClass: 'text-amber-200',
+        titleClass: 'text-amber-300',
+      };
+    }
+
     async function showDekiyakuCutin(playerName, dekiList, capturedCards = []) {
       const overlay = document.getElementById('dekiyaku-overlay');
       const banner = document.getElementById('dekiyaku-banner');
+      const confirmBtn = document.getElementById('dekiyaku-confirm-btn');
       if (!overlay || !banner) return;
 
-      const title = dekiList.map(d => d.name).join('・');
+      const names = dekiList.map(d => d.name);
+      const theme = getCutinThemeByNames(names);
+      const title = names.join('・');
       const totalKan = dekiList.reduce((s, d) => s + d.kan, 0);
-      document.getElementById('dekiyaku-player').textContent = `${playerName} 出来役成立！`;
-      document.getElementById('dekiyaku-title').textContent = title;
+      const playerEl = document.getElementById('dekiyaku-player');
+      const titleEl = document.getElementById('dekiyaku-title');
+      playerEl.textContent = `${playerName} 出来役成立！`;
+      titleEl.textContent = title;
       document.getElementById('dekiyaku-sub').textContent = `${totalKan}貫 獲得`;
+
+      playerEl.className = `text-sm font-bold tracking-widest mb-1 ${theme.playerClass}`;
+      titleEl.className = `text-4xl font-black tracking-widest drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)] ${theme.titleClass}`;
+      banner.className = `dekiyaku-banner-hold w-full py-6 px-4 bg-gradient-to-r from-transparent to-transparent border-y-2 text-center ${theme.bannerClass}`;
 
       const cardsEl = document.getElementById('dekiyaku-cards');
       if (cardsEl) {
@@ -462,13 +521,30 @@
       }
 
       overlay.classList.remove('hidden');
-      banner.classList.remove('dekiyaku-banner');
+      banner.classList.remove('dekiyaku-banner-hold');
       void banner.offsetWidth;
-      banner.classList.add('dekiyaku-banner');
+      banner.classList.add('dekiyaku-banner-hold');
 
       playDekiyakuSound();
-      await wait(1900);
-      overlay.classList.add('hidden');
+
+      // 「確認」ボタン、またはバナー外（背景オーバーレイ）タップまで維持
+      await new Promise(resolve => {
+        const close = () => {
+          overlay.classList.add('hidden');
+          overlay.removeEventListener('click', onOverlayClick);
+          if (confirmBtn) confirmBtn.removeEventListener('click', onConfirmClick);
+          resolve();
+        };
+        const onOverlayClick = (e) => {
+          if (e.target === overlay) close();
+        };
+        const onConfirmClick = (e) => {
+          e.stopPropagation();
+          close();
+        };
+        overlay.addEventListener('click', onOverlayClick);
+        if (confirmBtn) confirmBtn.addEventListener('click', onConfirmClick);
+      });
     }
 
     // 出来役チョン（あと1枚で完成）時の軽い演出音
@@ -496,8 +572,15 @@
       const banner = document.getElementById('chon-banner');
       if (!overlay || !banner) return;
 
-      document.getElementById('chon-player').textContent = `${playerName}`;
-      document.getElementById('chon-title').textContent = `${chonNames.join('・')} チョン！（あと1枚）`;
+      const theme = getCutinThemeByNames(chonNames);
+      const playerEl = document.getElementById('chon-player');
+      const titleEl = document.getElementById('chon-title');
+      playerEl.textContent = `${playerName}`;
+      titleEl.textContent = `${chonNames.join('・')} チョン！（あと1枚）`;
+
+      playerEl.className = `text-xs font-bold tracking-widest mb-0.5 ${theme.playerClass}`;
+      titleEl.className = `text-2xl font-black tracking-widest drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] ${theme.titleClass}`;
+      banner.className = `dekiyaku-banner w-full py-4 px-4 bg-gradient-to-r from-transparent to-transparent border-y-2 text-center ${theme.bannerClass}`;
 
       overlay.classList.remove('hidden');
       banner.classList.remove('dekiyaku-banner');
@@ -519,7 +602,7 @@
       const allPika = cards.filter(c => c.type === 'pika').length;
       const kasuCount = cards.filter(c => isKasuLike(c)).length;
 
-      // 他プレイヤーの取札にすでに出ている光札があるか確認
+      // 他プレイヤーの取札にすでに出ている光札・短冊があるか確認
       const ownIds = new Set(cards.map(c => c.id));
       const otherCaptured = state.players
         .filter(p => !p.folded)
@@ -527,11 +610,13 @@
         .filter(c => !ownIds.has(c.id));
       const otherHasAnyPika = otherCaptured.some(c => c.type === 'pika');
       const otherHasDryPika = otherCaptured.some(c => c.type === 'pika' && c.month !== 10);
+      const otherTanCount = otherCaptured.filter(c => c.type === 'tan').length;
 
       // 赤タン・青タンが割れた後はチョン演出・表示を出さない
       if (redTan === 2 && !state.brokenShown.has('red')) list.push('赤タン');
       if (blueTan === 2 && !state.brokenShown.has('blue')) list.push('青タン');
-      if (allTan === 6) list.push('七タン');
+      // 七タンも、他のタン4枚がすべて取札になっている（7枚目を取り得ない）場合はチョンを出さない
+      if (allTan === 6 && otherTanCount < 4) list.push('七タン');
       // 五光・四光も他プレイヤーが対象の光札を持っている（成立し得ない）場合はチョンを出さない
       if (allPika === 4 && !otherHasAnyPika) list.push('五光');
       else if (dryPika === 3 && !otherHasDryPika) list.push('四光');
@@ -563,7 +648,12 @@
       const banner = document.getElementById('broken-banner');
       if (!overlay || !banner) return;
 
-      document.getElementById('broken-title').textContent = text;
+      const theme = getCutinThemeByNames([text]);
+      const titleEl = document.getElementById('broken-title');
+      titleEl.textContent = text;
+      titleEl.className = `text-2xl font-black tracking-widest drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] ${theme.titleClass}`;
+      banner.className = `dekiyaku-banner w-full py-4 px-4 bg-gradient-to-r from-transparent to-transparent border-y-2 text-center ${theme.bannerClass}`;
+
       overlay.classList.remove('hidden');
       banner.classList.remove('dekiyaku-banner');
       void banner.offsetWidth;
@@ -573,16 +663,17 @@
       overlay.classList.add('hidden');
     }
 
-    async function checkAndShowBrokenTan() {
+    async function checkAndShowBrokenTan(lastCapturerIdx = -1) {
+      const isMe = lastCapturerIdx === 0;
       const redOwners = state.players.filter(p => !p.folded && p.captured.some(c => c.type === 'tan' && c.tanColor === 'red')).length;
       if (redOwners >= 2 && !state.brokenShown.has('red')) {
         state.brokenShown.add('red');
-        await showBrokenCutin('赤タンが割れた！');
+        await showBrokenCutin(isMe ? '赤タンを割った！' : '赤タンが割れた！');
       }
       const blueOwners = state.players.filter(p => !p.folded && p.captured.some(c => c.type === 'tan' && c.tanColor === 'blue')).length;
       if (blueOwners >= 2 && !state.brokenShown.has('blue')) {
         state.brokenShown.add('blue');
-        await showBrokenCutin('青タンが割れた！');
+        await showBrokenCutin(isMe ? '青タンを割った！' : '青タンが割れた！');
       }
     }
 
@@ -965,9 +1056,6 @@
           const sumKan = biki.teyaku.reduce((s, t) => s + t.kan, 0);
           buyMon = Math.round((sumKan * 6) / 2);
           reasonText = `手役：${biki.teyaku.map(t => `${t.name}(${t.kan}貫)`).join('・')}`;
-          // おりて手役を買ってもらうときの公開条件：
-          // 三本・手四・喰付・二・二・三・三・三・一・ゾロ(赤タン/青タン/四光/五光) → 役成立に関わる札のみ公開
-          // 赤・タン一・十一・ピカ一・カラス・キンキラ（およびゾロ(七タン)）→ すべて公開
           const partialOnlyNames = new Set([
             '三本', '手四', '喰付', '二・二・三', '三・三・一',
             'ゾロ(赤タン)', 'ゾロ(青タン)', 'ゾロ(四光)', 'ゾロ(五光)',
@@ -998,11 +1086,12 @@
             biki.stats.buyMon += each;
           });
           biki.stats.buyCount += 1;
-          setLog(`${biki.name}が「買う」(各${formatAbsMon(each)} / 合計${formatAbsMon(totalBuy)})。`);
+          const buyVerb = !biki.isCpu ? '買ってもらう' : '買う';
+          setLog(`${biki.name}が「${buyVerb}」(各${formatAbsMon(each)} / 合計${formatAbsMon(totalBuy)})。`);
           state.preNotes.push(`買い：${biki.name}（各${formatAbsMon(each)}・計${formatAbsMon(totalBuy)}）`);
 
           const modal = document.getElementById('modal-content');
-          let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${biki.name}：「買う」</h2>
+          let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${biki.name}：「${buyVerb}」</h2>
             <p class="text-xs text-center text-emerald-200 font-bold mb-2">${reasonText}（各${formatAbsMon(each)}支払い / 計${formatAbsMon(totalBuy)}）</p>
             <p class="text-[11px] text-center text-amber-100/80 mb-3">以下の公開札を含む手札は山札に混ぜられます。</p>
             <div class="bg-black/30 rounded-xl p-2 border border-amber-200/20 flex flex-wrap gap-1 justify-center mb-3">`;
@@ -1367,7 +1456,7 @@
             await showChonCutin(p.name, newChons);
           }
         }
-        await checkAndShowBrokenTan();
+        await checkAndShowBrokenTan(pIdx);
       }
 
       state.isAnimating = false;
@@ -1450,7 +1539,7 @@
           }
         });
       } else {
-        headerMsg = '88点基準で精算';
+        headerMsg = '';
         activeIdxs.forEach(idx => {
           const pts = cardPoints(state.players[idx].captured);
           baseDeltas[idx] += (pts - 88);
@@ -1464,7 +1553,6 @@
         const p = state.players[idx];
         const pts = cardPoints(p.captured);
         p.teyaku.forEach(t => {
-          // 出来役で月が終了したときは素点計算をしないため、点数条件付きの手役（カラス・キンキラ）は不成立
           if (isDekiyakuEnd && (t.cond === 'under88' || t.cond === 'over88')) return;
           if (t.cond === 'under88' && pts >= 88) return;
           if (t.cond === 'over88' && pts < 88) return;
@@ -1519,7 +1607,7 @@
 
       const modal = document.getElementById('modal-content');
       let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${state.yearNum}年目 ${state.monthNum}月 精算</h2>
-        <p class="text-xs text-center text-emerald-200 font-bold mb-3">${headerMsg}</p>
+        ${headerMsg ? `<p class="text-xs text-center text-emerald-200 font-bold mb-3">${headerMsg}</p>` : ''}
         <div class="overflow-x-auto">
           <table class="w-full text-[11px] border-collapse">
             <thead>
@@ -1548,7 +1636,7 @@
       });
       html += `</tbody></table></div>`;
       if (state.preNotes.length > 0) {
-        html += `<div class="text-[10px] text-amber-100/90 pt-2">事前内訳：${state.preNotes.join(' / ')}</div>`;
+        html += `<div class="text-[10px] text-amber-100/90 pt-2">${state.preNotes.join(' / ')}</div>`;
       }
       if (teyakuNotes.length > 0) {
         html += `<div class="text-[10px] text-amber-200 pt-1">手役内訳：${teyakuNotes.join(' / ')}</div>`;
@@ -1772,6 +1860,18 @@
     // =========================================================================
     // 9. 描画
     // =========================================================================
+    // 手役の表示名を取得（「三本」で同月4枚を取っている場合は「三本・飛び込み」）
+    function formatTeyakuDisplay(p) {
+      if (!p.teyaku || p.teyaku.length === 0) return '';
+      return p.teyaku.map(t => {
+        if (t.name === '三本' && t.month !== undefined) {
+          const countSame = p.captured.filter(c => c.month === t.month).length;
+          if (countSame === 4) return '三本・飛び込み';
+        }
+        return t.name;
+      }).join('・');
+    }
+
     // 赤タン・青タンが割れていない間、まだ誰にも取られていない対象月（赤タン:松/梅/桜、青タン:牡丹/菊/紅葉）の短冊以外の札（「影」）を抽出
     // あわせて、四光チョン・五光チョンの場合に限り、まだ誰にも取られていない光札と同じ月の光札以外の札（「四光影」「五光影」）を抽出
     function getChonShadowCards(cards) {
@@ -1784,16 +1884,13 @@
       const activePlayers = state.players.filter(p => !p.folded);
       const allCaptured = activePlayers.flatMap(p => p.captured);
 
-      // 既に誰かの取札になっている赤短・青短・光札の月を収集
       const takenRedMonths = new Set(allCaptured.filter(c => c.type === 'tan' && c.tanColor === 'red').map(c => c.month));
       const takenBlueMonths = new Set(allCaptured.filter(c => c.type === 'tan' && c.tanColor === 'blue').map(c => c.month));
       const takenPikaMonths = new Set(allCaptured.filter(c => c.type === 'pika').map(c => c.month));
 
-      // まだ取られていない赤短・青短の月のみ影の対象とする
       const redMonths = new Set(redAllMonths.filter(m => !takenRedMonths.has(m)));
       const blueMonths = new Set(blueAllMonths.filter(m => !takenBlueMonths.has(m)));
 
-      // 五光チョン判定（誰かが光札4枚所持）
       let gokoTargetMonths = new Set();
       const gokoChonHolder = activePlayers.find(p => p.captured.filter(c => c.type === 'pika').length === 4);
       if (gokoChonHolder) {
@@ -1802,7 +1899,6 @@
         });
       }
 
-      // 四光チョン判定（誰かが雨以外の光札3枚所持、かつ五光チョンでない場合）
       let shikoTargetMonths = new Set();
       const shikoChonHolder = activePlayers.find(p => p.captured.filter(c => c.type === 'pika' && c.month !== 10).length === 3);
       if (shikoChonHolder && !gokoChonHolder) {
@@ -1877,7 +1973,7 @@
             }).join('')}</div>`
           : '';
         const teyakuBadge = (!p.folded && (state.phase === 'reveal' || state.phase === 'play') && p.teyaku.length > 0)
-          ? `<div class="text-[9px] text-amber-200 font-bold truncate">${p.teyaku.map(t => t.name).join('・')}</div>`
+          ? `<div class="text-[9px] text-amber-200 font-bold truncate">${formatTeyakuDisplay(p)}</div>`
           : '';
         const chons = !p.folded && state.phase === 'play' ? evaluateChon(p.captured) : [];
         const chonBadge = chons.length > 0
@@ -1929,7 +2025,7 @@
       if (myTeyakuBadge) {
         const myParts = [];
         if (!me.folded && (state.phase === 'reveal' || state.phase === 'play') && me.teyaku.length > 0) {
-          myParts.push(me.teyaku.map(t => t.name).join('・'));
+          myParts.push(formatTeyakuDisplay(me));
         }
         const myChons = !me.folded && state.phase === 'play' ? evaluateChon(me.captured) : [];
         if (myChons.length > 0) {
@@ -2142,7 +2238,7 @@
         <div class="text-center py-8 space-y-6">
           <div>
             <h1 class="text-6xl font-black text-amber-300 tracking-widest" style="font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;">八八</h1>
-            <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">ver.1.2</p>
+            <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">ver.1.3</p>
             <p class="text-[10px] text-amber-200/80 mt-1">監修：花札を広める会</p>
           </div>
           <div class="space-y-2.5">
