@@ -1361,9 +1361,9 @@
       return el;
     }
 
-    async function animateCardPlay(pIdx, card, source, targetRect = null, isMatch = false) {
+    async function animateCardPlay(pIdx, card, source, targetRect = null, isMatch = false, startRectOverride = null) {
       const srcEl = source === 'deck' ? document.getElementById('deck-box') : getPlayerBoxEl(pIdx);
-      const startRect = srcEl.getBoundingClientRect();
+      const startRect = startRectOverride || srcEl.getBoundingClientRect();
       const dest = targetRect
         ? { left: targetRect.left, top: targetRect.top }
         : getEmptyFieldSpotRect();
@@ -1394,10 +1394,14 @@
         target = matches.reduce((best, cur) => cur.points > best.points ? cur : best, matches[0]);
       }
 
-      if (source === 'hand') {
-        p.hand = p.hand.filter(c => c.id !== card.id);
+      let startRectOverride = null;
+      if (source === 'hand' && pIdx === 0 && card) {
+        const handCardEl = document.querySelector(`#my-hand [data-hand-card-id="${card.id}"]`);
+        if (handCardEl) {
+          startRectOverride = handCardEl.getBoundingClientRect();
+          handCardEl.style.visibility = 'hidden';
+        }
       }
-      renderAll();
 
       let targetRect = null;
       if (target) {
@@ -1405,7 +1409,11 @@
         if (targetEl) targetRect = targetEl.getBoundingClientRect();
       }
 
-      await animateCardPlay(pIdx, card, source, targetRect, !!target);
+      await animateCardPlay(pIdx, card, source, targetRect, !!target, startRectOverride);
+
+      if (source === 'hand') {
+        p.hand = p.hand.filter(c => c.id !== card.id);
+      }
 
       if (target) {
         if (sweepAll) {
@@ -2225,6 +2233,7 @@
         const el = document.createElement('div');
         const isRev = me.revealedIds.has(c.id);
         el.className = `hana-card ${spriteFailed ? 'card-fallback' : ''} ${isMyTurn ? 'selectable cursor-pointer' : ''} ${isRev ? 'revealed-card' : ''}`;
+        el.dataset.handCardId = String(c.id);
         if (!spriteFailed) el.style.cssText += cardPosStyle(c);
         if (isRev) {
           const badge = document.createElement('span');
@@ -2732,6 +2741,11 @@
         if (online.membersListener) membersRef.off('value', online.membersListener);
         online.membersListener = (snap) => {
           const val = snap.val() || {};
+          // 対局中に一時的な切断等で members から自分が消えていたら即座に再登録する
+          if (online.inGame && online.roomRef && !val[online.clientId]) {
+            ensureOnlineMemberPresence();
+            return;
+          }
           const list = Object.entries(val)
             .map(([id, m]) => ({ id, name: m.name || '名無し', ready: !!m.ready, joinedAt: m.joinedAt || 0 }))
             .sort((a, b) => a.joinedAt - b.joinedAt);
@@ -2774,10 +2788,37 @@
       }
     }
 
+    async function ensureOnlineMemberPresence() {
+      if (!online.roomRef || !online.inGame) return;
+      try {
+        const myMemberRef = online.roomRef.child(`members/${online.clientId}`);
+        await myMemberRef.set({
+          name: online.playerName || 'プレイヤー',
+          ready: true,
+          joinedAt: firebase.database.ServerValue.TIMESTAMP,
+        });
+        myMemberRef.onDisconnect().remove();
+      } catch (err) {
+        console.warn('再接続エラー:', err);
+      }
+    }
+
+    // タブ復帰・ネットワーク復帰時にメンバー登録が消えていたら自動で戻す
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && online.inGame && online.roomRef) {
+        ensureOnlineMemberPresence();
+      }
+    });
+    window.addEventListener('online', () => {
+      if (online.inGame && online.roomRef) {
+        ensureOnlineMemberPresence();
+      }
+    });
+
     function sendOnlineAction(action) {
       if (!online.roomRef) return;
       const payload = { ...action, clientId: online.clientId, ts: Date.now() };
-      if (online.isHost) {
+      if (online.isHost || !online.membersList.some(m => m.id === online.clientId)) {
         hostHandleOnlineAction(payload);
       } else {
         online.roomRef.child('actions').push(payload).catch(err => console.warn('アクション送信エラー:', err));
@@ -2962,7 +3003,8 @@
       }
 
       const oyaIdx = Math.floor(Math.random() * 4);
-      const gs = buildOnlineMonthState(players, 1, 1, oyaIdx, []);
+      const shuffledPlayers = shuffle(players);
+      const gs = buildOnlineMonthState(shuffledPlayers, 1, 1, oyaIdx, []);
       await hostPushGameState(gs);
     }
 
@@ -3601,10 +3643,16 @@
       // 1. 手札→山札の順に場へ出し、マッチした札は少しずらした仮ペア（pending-pair-slot）のまま場に残す
       for (let i = 0; i < ev.steps.length; i++) {
         const step = ev.steps[i];
-        // 手札を出した瞬間に手元から消して、飛んでいる最中に同じ札が残って見えないようにする
+        let startRectOverride = null;
+        // アニメーション中は並びを詰めず、飛んでいる札の元の位置だけを非表示にする
         if (step.source === 'hand' && step.card && state.players[viewPIdx]) {
-          state.players[viewPIdx].hand = (state.players[viewPIdx].hand || []).filter(c => c.id !== step.card.id);
-          renderAll();
+          if (viewPIdx === 0) {
+            const handCardEl = document.querySelector(`#my-hand [data-hand-card-id="${step.card.id}"]`);
+            if (handCardEl) {
+              startRectOverride = handCardEl.getBoundingClientRect();
+              handCardEl.style.visibility = 'hidden';
+            }
+          }
         }
         // 手札の着地後に山札が続く場合、Ver1.33と同じ320msの間を置く
         if (step.source === 'deck' && i > 0) {
@@ -3617,12 +3665,16 @@
           targetEl = document.querySelector(`#field-area [data-card-id="${step.targetCard.id}"]`);
           if (targetEl) targetRect = targetEl.getBoundingClientRect();
         }
-        await animateCardPlay(viewPIdx, step.card, step.source, targetRect, !!step.targetCard);
+        await animateCardPlay(viewPIdx, step.card, step.source, targetRect, !!step.targetCard, startRectOverride);
 
-        if (Array.isArray(step.captured) && step.captured.length > 0) {
-          let pairEl = null;
-          if (targetEl && step.targetCard) {
-            pairEl = document.createElement('div');
+        if (step.source === 'hand' && step.card && state.players[viewPIdx]) {
+          state.players[viewPIdx].hand = (state.players[viewPIdx].hand || []).filter(c => c.id !== step.card.id);
+          renderAll();
+        }
+
+        if (step.targetCard) {
+          if (targetEl) {
+            const pairEl = document.createElement('div');
             pairEl.className = 'pending-pair-slot';
             pairEl.setAttribute('data-pair-id', `pair-${step.targetCard.id}`);
             pairEl.innerHTML = `
