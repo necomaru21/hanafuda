@@ -859,12 +859,46 @@
     // =========================================================================
     // 3. ゲーム状態管理
     // =========================================================================
+    const CPU_LEVEL_KEY = 'hanafuda88_cpu_level_v1';
+    const CPU_LEVEL_LABELS = { weak: 'よわい', normal: 'ふつう', strong: 'つよい' };
+    const CPU_NAMES_BY_LEVEL = {
+      weak: ['太郎', '次郎', '花子'],
+      normal: ['健太', '美咲', '大輔'],
+      strong: ['源五郎', 'お凛', '鉄蔵'],
+    };
+    const CPU_LEVEL_ACTIVE_CLASSES = {
+      weak: 'bg-sky-500 text-white border-sky-300 shadow',
+      normal: 'bg-emerald-500 text-white border-emerald-300 shadow',
+      strong: 'bg-rose-500 text-white border-rose-300 shadow',
+    };
+
+    function getCpuNamesByLevel(level = cpuLevel) {
+      return CPU_NAMES_BY_LEVEL[level] || CPU_NAMES_BY_LEVEL.normal;
+    }
+
+    let cpuLevel = (() => {
+      try {
+        const v = localStorage.getItem(CPU_LEVEL_KEY);
+        return (v === 'weak' || v === 'normal' || v === 'strong') ? v : 'normal';
+      } catch {
+        return 'normal';
+      }
+    })();
+
+    function setCpuLevel(level) {
+      if (level !== 'weak' && level !== 'normal' && level !== 'strong') return;
+      cpuLevel = level;
+      try { localStorage.setItem(CPU_LEVEL_KEY, level); } catch {}
+      showTitleModal();
+    }
+
     function createDefaultSoloPlayers() {
+      const cpuNames = getCpuNamesByLevel(cpuLevel);
       return [
         { name: 'あなた', isCpu: false, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, dekiyakuCount: 0, dekiyakuMon: 0, buyCount: 0, buyMon: 0 } },
-        { name: '太郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, dekiyakuCount: 0, dekiyakuMon: 0, buyCount: 0, buyMon: 0 } },
-        { name: '次郎', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, dekiyakuCount: 0, dekiyakuMon: 0, buyCount: 0, buyMon: 0 } },
-        { name: '花子', isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, dekiyakuCount: 0, dekiyakuMon: 0, buyCount: 0, buyMon: 0 } },
+        { name: cpuNames[0], isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, dekiyakuCount: 0, dekiyakuMon: 0, buyCount: 0, buyMon: 0 } },
+        { name: cpuNames[1], isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, dekiyakuCount: 0, dekiyakuMon: 0, buyCount: 0, buyMon: 0 } },
+        { name: cpuNames[2], isCpu: true, mon: 50 * 6, startMon: 50 * 6, hand: [], captured: [], folded: false, teyaku: [], teyakuCandidates: [], revealedIds: new Set(), chonShown: new Set(), preDelta: 0, stats: { winCount: 0, teyakuCount: 0, teyakuMon: 0, dekiyakuCount: 0, dekiyakuMon: 0, buyCount: 0, buyMon: 0 } },
       ];
     }
 
@@ -1184,9 +1218,7 @@
       } else {
         setTimeout(() => {
           if (state.phase !== 'declare') return;
-          const pts = cardPoints(p.hand);
-          const hasTeyaku = p.teyaku.length > 0;
-          const shouldFold = !hasTeyaku && pts < 35 && Math.random() < 0.35;
+          const shouldFold = decideCpuDeclare(p, state.field, costKan, cpuLevel);
           if (shouldFold) {
             p.folded = true;
             const costMon = costKan * 6;
@@ -1208,6 +1240,159 @@
           processNextDeclare();
         }, 650);
       }
+    }
+
+    // =========================================================================
+    // 5.5. COMプレイヤー AI（よわい / ふつう / つよい）
+    // =========================================================================
+    function getTanColorMonths(color) {
+      return color === 'red' ? [0, 1, 2] : [5, 8, 9];
+    }
+
+    function isShadowOfTan(card, color, brokenSet) {
+      if (brokenSet && brokenSet.has(color)) return false;
+      const months = getTanColorMonths(color);
+      return months.includes(card.month) && !(card.type === 'tan' && card.tanColor === color);
+    }
+
+    function isTanBrokenInPlayers(players, color) {
+      const owners = players.filter(pl =>
+        !pl.folded && (pl.captured || []).some(c => c.type === 'tan' && c.tanColor === color)
+      ).length;
+      return owners >= 2;
+    }
+
+    function countUnseenInMonth(month, players, field, myHand) {
+      const seen = new Set();
+      (field || []).forEach(c => { if (c && !c.pendingPair) seen.add(c.id); });
+      (myHand || []).forEach(c => { if (c) seen.add(c.id); });
+      (players || []).forEach(pl => {
+        (pl.captured || []).forEach(c => { if (c) seen.add(c.id); });
+        if (pl.revealedIds) {
+          const rev = pl.revealedIds instanceof Set ? pl.revealedIds : new Set(pl.revealedIds);
+          (pl.hand || []).forEach(c => { if (c && rev.has(c.id)) seen.add(c.id); });
+        }
+      });
+      let count = 0;
+      const all = createDeck();
+      all.forEach(c => {
+        if (c.month === month && !seen.has(c.id)) count++;
+      });
+      return count;
+    }
+
+    function decideCpuDeclare(player, field, costKan, level = 'normal') {
+      const hand = Array.isArray(player.hand) ? player.hand : [];
+      const teyaku = Array.isArray(player.teyaku) ? player.teyaku : [];
+      const pts = cardPoints(hand);
+      if (teyaku.length > 0) return false;
+
+      if (level === 'weak') {
+        return pts < 35 && Math.random() < 0.35;
+      }
+
+      const fieldPikaMonths = new Set((field || []).filter(c => c && !c.pendingPair && c.type === 'pika').map(c => c.month));
+      const canTakeFieldPika = hand.some(c => fieldPikaMonths.has(c.month));
+
+      const visibleCards = [...hand, ...(field || []).filter(c => c && !c.pendingPair)];
+      const redTanCount = visibleCards.filter(c => c.type === 'tan' && c.tanColor === 'red').length;
+      const blueTanCount = visibleCards.filter(c => c.type === 'tan' && c.tanColor === 'blue').length;
+      const hasTwoColorTan = redTanCount >= 2 || blueTanCount >= 2;
+
+      if (level === 'normal') {
+        if (canTakeFieldPika || hasTwoColorTan) return false;
+        if (costKan === 1) return pts < 32 && Math.random() < 0.55;
+        if (costKan === 2) return pts < 22 && Math.random() < 0.25;
+        return pts < 16 && Math.random() < 0.1;
+      }
+
+      // strong: 支払いコスト（各1〜3貫）と手札期待値から合理的に判断
+      let score = pts;
+      score += hand.filter(c => c.type === 'pika').length * 14;
+      score += (redTanCount >= 2 ? 18 : redTanCount * 5);
+      score += (blueTanCount >= 2 ? 18 : blueTanCount * 5);
+      if (canTakeFieldPika) score += 26;
+      const fieldMonths = new Set((field || []).filter(c => c && !c.pendingPair).map(c => c.month));
+      score += hand.filter(c => fieldMonths.has(c.month)).length * 6;
+      // コストが大きいほど（2番手・3番手）強気にいく
+      const foldThreshold = costKan === 1 ? 36 : costKan === 2 ? 22 : 12;
+      return score < foldThreshold;
+    }
+
+    function chooseCpuHandCard(pIdx, players, field, brokenSet, level = 'normal') {
+      const p = players[pIdx];
+      const hand = Array.isArray(p.hand) ? p.hand : [];
+      if (hand.length <= 1) return hand[0] || null;
+      const activeField = (field || []).filter(c => c && !c.pendingPair);
+      const fieldMonths = new Set(activeField.map(c => c.month));
+
+      if (level === 'weak') {
+        return hand.find(c => fieldMonths.has(c.month)) || hand[Math.floor(Math.random() * hand.length)];
+      }
+
+      const redBroken = (brokenSet && brokenSet.has('red')) || isTanBrokenInPlayers(players, 'red');
+      const blueBroken = (brokenSet && brokenSet.has('blue')) || isTanBrokenInPlayers(players, 'blue');
+      const effBroken = new Set();
+      if (redBroken) effBroken.add('red');
+      if (blueBroken) effBroken.add('blue');
+
+      const otherChonRed = players.some((pl, idx) => idx !== pIdx && !pl.folded && !redBroken && (pl.captured || []).filter(c => c.type === 'tan' && c.tanColor === 'red').length >= 2);
+      const otherChonBlue = players.some((pl, idx) => idx !== pIdx && !pl.folded && !blueBroken && (pl.captured || []).filter(c => c.type === 'tan' && c.tanColor === 'blue').length >= 2);
+
+      const myCap = p.captured || [];
+      const myRedPotential = [...myCap, ...hand].filter(c => getTanColorMonths('red').includes(c.month)).length;
+      const myBluePotential = [...myCap, ...hand].filter(c => getTanColorMonths('blue').includes(c.month)).length;
+      const myKasuLike = myCap.filter(c => isKasuLike(c)).length;
+      const myFukePts = fukePoints(myCap);
+      const aimSujuroku = level === 'strong' && (myKasuLike + hand.filter(c => isKasuLike(c)).length >= 11);
+      const aimFuke = level === 'strong' && hand.length <= 4 && myFukePts <= 16 && myCap.every(c => c.type !== 'pika');
+
+      let bestCard = hand[0];
+      let bestScore = -Infinity;
+
+      hand.forEach(card => {
+        const matches = activeField.filter(c => c.month === card.month);
+        let score = 0;
+
+        if (matches.length > 0) {
+          const takePts = card.points + matches.reduce((s, m) => s + m.points, 0);
+          score += 30 + takePts * 1.4;
+          const allTaken = [card, ...matches];
+          allTaken.forEach(c => {
+            if (c.type === 'pika') score += 35;
+            if (c.type === 'tan' && c.tanColor === 'red' && !redBroken) score += 28 + (myRedPotential >= 2 ? 16 : 0);
+            if (c.type === 'tan' && c.tanColor === 'blue' && !blueBroken) score += 28 + (myBluePotential >= 2 ? 16 : 0);
+            if (level === 'strong' && otherChonRed && c.type === 'tan' && c.tanColor === 'red') score += 45;
+            if (level === 'strong' && otherChonBlue && c.type === 'tan' && c.tanColor === 'blue') score += 45;
+            if (aimSujuroku && isKasuLike(c)) score += 22;
+            if (aimFuke && c.points >= 10) score -= 40;
+          });
+          if (matches.length === 3) score += 40;
+        } else {
+          // 場に合わない札を捨てるリスク評価
+          score -= card.points * 1.2;
+          if (card.type === 'pika') score -= 45;
+          if (isShadowOfTan(card, 'red', effBroken)) {
+            score -= otherChonRed ? 120 : (level === 'strong' ? 50 : 35);
+          }
+          if (isShadowOfTan(card, 'blue', effBroken)) {
+            score -= otherChonBlue ? 120 : (level === 'strong' ? 50 : 35);
+          }
+          if (level === 'strong') {
+            const unseen = countUnseenInMonth(card.month, players, activeField, hand);
+            // 未確認の同月札が多いほど山札や相手に取られやすい
+            score -= unseen * (card.type === 'pika' ? 18 : card.type === 'tan' ? 8 : 3);
+            if (aimSujuroku && !isKasuLike(card)) score += 6;
+          }
+        }
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestCard = card;
+        }
+      });
+
+      return bestCard;
     }
 
     function humanDeclare(choice) {
@@ -1565,10 +1750,8 @@
       if (!p.isCpu || p.hand.length === 0) return;
       setTimeout(() => {
         if (state.phase !== 'play' || state.isAnimating) return;
-        const fieldMonths = new Set(state.field.filter(c => !c.pendingPair).map(c => c.month));
-        const matchCard = p.hand.find(c => fieldMonths.has(c.month));
-        const chosen = matchCard || p.hand[Math.floor(Math.random() * p.hand.length)];
-        playCard(state.turnIdx, chosen, 'hand');
+        const chosen = chooseCpuHandCard(state.turnIdx, state.players, state.field, state.brokenShown, cpuLevel);
+        if (chosen) playCard(state.turnIdx, chosen, 'hand');
       }, speedMs(650));
     }
 
@@ -2481,6 +2664,11 @@
     function showTitleModal() {
       const modal = document.getElementById('modal-content');
       const hasSave = hasSavedGame();
+      const levelButtonsHtml = ['weak', 'normal', 'strong'].map(lv => {
+        const active = cpuLevel === lv;
+        const activeCls = CPU_LEVEL_ACTIVE_CLASSES[lv];
+        return `<button onclick="setCpuLevel('${lv}')" class="flex-1 py-1.5 rounded-lg text-xs font-bold border transition ${active ? activeCls : 'bg-black/35 text-amber-100/80 border-white/15 hover:border-amber-300/50'}">${CPU_LEVEL_LABELS[lv]}</button>`;
+      }).join('');
       const buttonsHtml = hasSave
         ? `<button onclick="resumeFromTitle()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-white font-extrabold text-base shadow-lg active:scale-[0.98] transition">
             続きから再開する
@@ -2496,11 +2684,15 @@
           </button>`;
 
       modal.innerHTML = `
-        <div class="text-center py-8 space-y-6">
+        <div class="text-center py-6 space-y-5">
           <div>
             <h1 class="text-6xl font-black text-amber-300 tracking-widest" style="font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;">八八</h1>
             <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">ver.2.0</p>
             <p class="text-[10px] text-amber-200/80 mt-1">監修：花札を広める会</p>
+          </div>
+          <div class="bg-black/25 border border-amber-200/20 rounded-xl p-2.5">
+            <div class="text-[10px] font-bold text-amber-200/90 mb-1.5">COMの強さ</div>
+            <div class="flex items-center gap-1.5">${levelButtonsHtml}</div>
           </div>
           <div class="space-y-2.5">
             ${buttonsHtml}
@@ -2959,7 +3151,7 @@
     async function hostStartOnlineGame() {
       if (!online.isHost || !online.roomRef) return;
       ensureAudioCtx();
-      const cpuNames = ['太郎', '次郎', '花子'];
+      const cpuNames = getCpuNamesByLevel(cpuLevel);
       const members = online.membersList.slice(0, 4);
       const players = [];
       let cpuIdx = 0;
@@ -3905,9 +4097,7 @@
           if (!online.isHost || !latest || latest.phase !== 'declare') return;
           if (latest.declareOrder[latest.declareStep] !== curIdx) return;
           const p = latest.players[curIdx];
-          const pTeyaku = Array.isArray(p.teyaku) ? p.teyaku : [];
-          const pHand = Array.isArray(p.hand) ? p.hand : [];
-          const shouldFold = pTeyaku.length === 0 && cardPoints(pHand) < 35 && Math.random() < 0.35;
+          const shouldFold = decideCpuDeclare(p, latest.field || [], latest.declareStep + 1, cpuLevel);
           sendOnlineAction({ type: 'declare', choice: shouldFold ? 'fold' : 'go' });
         }, speedMs(650));
       } else if (gs.phase === 'play') {
@@ -3921,10 +4111,11 @@
           const p = latest.players[curIdx];
           const pHand = p && Array.isArray(p.hand) ? p.hand : [];
           if (pHand.length === 0) return;
-          const fieldMonths = new Set((latest.field || []).map(c => c.month));
-          const matchCard = pHand.find(c => fieldMonths.has(c.month));
-          const chosen = matchCard || pHand[Math.floor(Math.random() * pHand.length)];
-          hostHandleOnlineAction({ type: 'playCard', clientId: online.clientId, cardId: chosen.id });
+          const brokenSet = new Set(Array.isArray(latest.brokenShown) ? latest.brokenShown : []);
+          const chosen = chooseCpuHandCard(curIdx, latest.players, latest.field || [], brokenSet, cpuLevel);
+          if (chosen) {
+            hostHandleOnlineAction({ type: 'playCard', clientId: online.clientId, cardId: chosen.id });
+          }
         }, speedMs(650));
       }
     }
