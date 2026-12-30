@@ -3669,7 +3669,10 @@
 
         if (step.source === 'hand' && step.card && state.players[viewPIdx]) {
           state.players[viewPIdx].hand = (state.players[viewPIdx].hand || []).filter(c => c.id !== step.card.id);
-          renderAll();
+          if (viewPIdx === 0) {
+            const handCardEl = document.querySelector(`#my-hand [data-hand-card-id="${step.card.id}"]`);
+            if (handCardEl) handCardEl.remove();
+          }
         }
 
         if (step.targetCard) {
