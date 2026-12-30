@@ -2293,6 +2293,28 @@
         return;
       }
       closeModal();
+
+      if (state.phase === 'play') {
+        // 合わせ途中の pendingCaptures が保存されていた場合は、現手番プレイヤーに回収させて場札をクリーンにする
+        if (Array.isArray(state.pendingCaptures) && state.pendingCaptures.length > 0) {
+          const curP = state.players[state.turnIdx];
+          if (curP) {
+            const capturedAll = state.pendingCaptures.flatMap(pc => pc.cards || []);
+            curP.captured.push(...capturedAll);
+          }
+          state.pendingCaptures = [];
+        }
+        state.field = (state.field || []).filter(c => c && !c.pendingPair);
+
+        // 現手番が「おりている」または「手札0枚」の場合は次の有効手番（または月末精算）へ進める
+        const curPlayer = state.players[state.turnIdx];
+        if (!curPlayer || curPlayer.folded || curPlayer.hand.length === 0) {
+          renderAll();
+          advanceTurn();
+          return;
+        }
+      }
+
       renderAll();
 
       if (state.phase === 'declare') {
