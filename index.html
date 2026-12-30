@@ -414,6 +414,61 @@
       });
     }
 
+    // 通常精算時の「ドーン！」（5の音の太鼓のみ）
+    function playTaikoOnlySound() {
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      const drum = ctx.createOscillator();
+      const drumGain = ctx.createGain();
+      drum.type = 'sine';
+      drum.frequency.setValueAtTime(140, now);
+      drum.frequency.exponentialRampToValueAtTime(42, now + 0.55);
+      drumGain.gain.setValueAtTime(0.55, now);
+      drumGain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+      drum.connect(drumGain);
+      drumGain.connect(ctx.destination);
+      drum.start(now);
+      drum.stop(now + 0.68);
+    }
+
+    // 破産終了時のコミカルな「チャン、チャン♪」（終止進行：V7 → I）
+    function playBustedSound() {
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      const playChord = (freqs, startOffset, dur, pitchDrop = false) => {
+        freqs.forEach(freq => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + startOffset);
+          if (pitchDrop) {
+            osc.frequency.exponentialRampToValueAtTime(freq * 0.96, now + startOffset + dur);
+          }
+          g.gain.setValueAtTime(0.001, now + startOffset);
+          g.gain.linearRampToValueAtTime(0.11, now + startOffset + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.001, now + startOffset + dur);
+          osc.connect(g);
+          g.connect(ctx.destination);
+          osc.start(now + startOffset);
+          osc.stop(now + startOffset + dur + 0.03);
+        });
+      };
+
+      playChord([392.0, 493.88, 587.33, 698.46], 0.0, 0.22, false);
+      playChord([261.63, 329.63, 392.0, 523.25], 0.28, 0.55, true);
+    }
+
+    // 各ボタン操作時の効果音（2と同じ音：厚紙のペチッ）
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn || btn.id === 'mute-btn' || btn.disabled) return;
+      playCardSound('slap');
+    }, true);
+
     // 出来役成立に関係した札を抽出するヘルパー
     function getDekiyakuCards(dekiList, capturedCards) {
       if (!Array.isArray(capturedCards) || capturedCards.length === 0) return [];
@@ -659,6 +714,7 @@
       void banner.offsetWidth;
       banner.classList.add('dekiyaku-banner');
 
+      playChonSound();
       await wait(speedMs(1350));
       overlay.classList.add('hidden');
     }
@@ -1605,6 +1661,9 @@
         monsByName,
       });
 
+      const bustedPlayers = state.players.filter(p => p.mon <= 0);
+      const isBusted = bustedPlayers.length > 0;
+
       const modal = document.getElementById('modal-content');
       let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${state.yearNum}年目 ${state.monthNum}月 精算</h2>
         ${headerMsg ? `<p class="text-xs text-center text-emerald-200 font-bold mb-3">${headerMsg}</p>` : ''}
@@ -1631,7 +1690,7 @@
           <td class="py-1.5 px-1 text-right whitespace-nowrap">${formatMon(p.preDelta)}</td>
           <td class="py-1.5 px-1 text-right whitespace-nowrap">${formatMon(teyakuDeltas[idx])}</td>
           <td class="py-1.5 px-1 text-right whitespace-nowrap">${formatMon(baseDeltas[idx])}<span class="block text-[9px] text-emerald-200/80 font-normal">${ptsLabel}</span></td>
-          <td class="py-1.5 pl-1 text-right whitespace-nowrap"><span class="${totalRound > 0 ? 'text-emerald-300' : totalRound < 0 ? 'text-rose-300' : ''}">${formatMon(totalRound)}</span><span class="block font-bold text-amber-200">${formatAbsMon(p.mon)}</span></td>
+          <td class="py-1.5 pl-1 text-right whitespace-nowrap"><span class="${totalRound > 0 ? 'text-emerald-300' : totalRound < 0 ? 'text-rose-300' : ''}">${formatMon(totalRound)}</span><span class="block font-bold ${p.mon <= 0 ? 'text-rose-400' : 'text-amber-200'}">${p.mon < 0 ? '-' : ''}${formatAbsMon(p.mon)}</span></td>
         </tr>`;
       });
       html += `</tbody></table></div>`;
@@ -1639,32 +1698,46 @@
         html += `<div class="text-[10px] text-amber-100/90 pt-2">${state.preNotes.join(' / ')}</div>`;
       }
       if (teyakuNotes.length > 0) {
-        html += `<div class="text-[10px] text-amber-200 pt-1">手役内訳：${teyakuNotes.join(' / ')}</div>`;
+        html += `<div class="text-[10px] text-amber-200 pt-1">手役：${teyakuNotes.join(' / ')}</div>`;
       }
 
       state.oyaIdx = nextOya;
-      if (state.monthNum >= 12) {
-        html += `<button onclick="showYearlySummaryModal()" class="w-full mt-4 py-2 rounded-xl bg-amber-400 text-stone-950 font-extrabold text-sm">総決算を見る</button>`;
+      if (isBusted) {
+        state.phase = 'gameEnd';
+        clearSavedGame();
+        html += `<div class="text-[11px] text-center text-rose-300 font-bold mt-2">${bustedPlayers.map(p => p.name).join('・')} の持ち金が0以下になりました。</div>`;
+        html += `<button onclick="showYearlySummaryModal(true)" class="w-full mt-3 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-extrabold text-sm">総決算を見る（破産終了）</button>`;
+      } else if (state.monthNum >= 12) {
+        html += `<button onclick="showYearlySummaryModal(false)" class="w-full mt-4 py-2 rounded-xl bg-amber-400 text-stone-950 font-extrabold text-sm">総決算を見る</button>`;
       } else {
         state.monthNum++;
         html += `<button onclick="closeModal(); startMonth();" class="w-full mt-4 py-2 rounded-xl bg-amber-400 text-stone-950 font-extrabold text-sm">次の月へ</button>`;
       }
       modal.innerHTML = html;
       document.getElementById('modal-overlay').classList.remove('hidden');
+      if (isBusted) {
+        playBustedSound();
+      } else if (isDekiyakuEnd) {
+        playDekiyakuSound();
+      } else {
+        playTaikoOnlySound();
+      }
       renderAll();
     }
 
-    function showYearlySummaryModal() {
+    function showYearlySummaryModal(isBusted = false) {
       const fixedNames = ['あなた', '太郎', '次郎', '花子'];
       const pByName = {};
       state.players.forEach(p => { pByName[p.name] = p; });
 
       const maxMon = Math.max(...fixedNames.map(n => pByName[n].mon));
       const winners = fixedNames.filter(n => pByName[n].mon === maxMon);
+      const bustedNames = fixedNames.filter(n => pByName[n].mon <= 0);
       const thisYearRows = state.yearlyHistory.filter(r => r.year === state.yearNum);
 
-      let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${state.yearNum}年目 総決算</h2>
-        <p class="text-xs text-center text-emerald-200 font-bold mb-3">優勝：${winners.join('・')}（${formatAbsMon(maxMon)}）</p>
+      let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${state.yearNum}年目 総決算${isBusted ? '（破産終了）' : ''}</h2>
+        <p class="text-xs text-center text-emerald-200 font-bold mb-1">優勝：${winners.join('・')}（${maxMon < 0 ? '-' : ''}${formatAbsMon(maxMon)}）</p>
+        ${isBusted ? `<p class="text-[11px] text-center text-rose-300 font-bold mb-2">破産：${bustedNames.join('・')}</p>` : '<div class="mb-2"></div>'}
         <div class="overflow-x-auto max-h-[50vh] overflow-y-auto">
           <table class="w-full text-[10px] border-collapse">
             <thead class="sticky top-0 bg-[#163628]">
@@ -1678,7 +1751,10 @@
       thisYearRows.forEach(row => {
         html += `<tr class="border-b border-white/10">
           <td class="py-1 pr-1 text-amber-100/85 whitespace-nowrap">${row.month}月</td>
-          ${fixedNames.map(n => `<td class="py-1 px-1 text-right whitespace-nowrap">${formatAbsMon(row.monsByName[n] ?? 0)}</td>`).join('')}
+          ${fixedNames.map(n => {
+            const val = row.monsByName[n] ?? 0;
+            return `<td class="py-1 px-1 text-right whitespace-nowrap ${val <= 0 ? 'text-rose-300' : ''}">${val < 0 ? '-' : ''}${formatAbsMon(val)}</td>`;
+          }).join('')}
         </tr>`;
       });
 
@@ -1714,7 +1790,7 @@
       html += `</tbody></table></div>
         <div class="mt-3 space-y-2">
           <button onclick="downloadSummaryCsv()" class="w-full py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 border border-emerald-400/50 text-emerald-50 font-bold text-xs">CSVをダウンロード</button>
-          <button onclick="startNextYear()" class="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm">${state.yearNum + 1}年目へ（持ち金・戦績を引き継ぐ）</button>
+          ${isBusted ? '' : `<button onclick="startNextYear()" class="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm">${state.yearNum + 1}年目へ（持ち金・戦績を引き継ぐ）</button>`}
           <button onclick="closeModal(); location.reload();" class="w-full py-1.5 rounded-xl bg-stone-800 border border-amber-200/30 text-amber-100 font-bold text-xs">最初から遊ぶ</button>
         </div>`;
 
@@ -1733,7 +1809,10 @@
       state.yearlyHistory.forEach(row => {
         lines.push([
           `${row.year}年${row.month}月`,
-          ...fixedNames.map(n => formatAbsMon(row.monsByName[n] ?? 0)),
+          ...fixedNames.map(n => {
+            const val = row.monsByName[n] ?? 0;
+            return `${val < 0 ? '-' : ''}${formatAbsMon(val)}`;
+          }),
         ].join(','));
       });
       lines.push(['勝利回数', ...fixedNames.map(n => `${pByName[n].stats.winCount || 0}回`)].join(','));
@@ -1949,7 +2028,9 @@
       const themeBg = MONTH_THEMES[(state.monthNum - 1) % 12];
       document.documentElement.style.setProperty('--felt-bg', themeBg);
 
-      document.getElementById('month-badge').textContent = `${state.monthNum}月`;
+      document.getElementById('month-badge').textContent = state.yearNum >= 2
+        ? `${state.yearNum}年${state.monthNum}月`
+        : `${state.monthNum}月`;
       document.getElementById('deck-count').textContent = state.deck.length;
 
       const activeInOrder = state.declareOrder.filter(idx => !state.players[idx].folded);
