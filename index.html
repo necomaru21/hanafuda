@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>花札「八八」六高ルール</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Firebase SDK (compat) -->
@@ -134,25 +134,60 @@
       transform: scale(0.8) rotate(90deg) !important;
       margin: -6px 8px !important;
     }
+    #field-area {
+      --field-card-w: var(--card-w);
+      --field-card-h: var(--card-h);
+      --field-gap: 8px;
+    }
+    .field-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--field-gap);
+      width: 100%;
+      min-height: var(--field-card-h);
+    }
+    .field-row > .hana-card,
+    .field-row > .pending-pair-slot,
+    .field-row > .field-empty-slot {
+      width: var(--field-card-w);
+      height: var(--field-card-h);
+      flex-shrink: 0;
+    }
+    .field-row > .pending-pair-slot > .hana-card {
+      width: 100%;
+      height: 100%;
+    }
+    .field-empty-slot {
+      pointer-events: none;
+      visibility: hidden;
+    }
     .pending-pair-slot {
       position: relative;
-      width: calc(var(--card-w) + 6px);
+      width: var(--card-w);
       height: var(--card-h);
       flex-shrink: 0;
     }
     .pending-pair-slot .pair-base {
       position: absolute;
-      top: 0;
-      left: 0;
+      top: 3px;
+      left: -4px;
       border: 2px solid #facc15;
       box-shadow: 0 0 8px rgba(250, 204, 21, 0.6);
     }
+    @keyframes pairBaseHit {
+      0% { transform: translate3d(4px, -3px, 0); }
+      100% { transform: translate3d(0, 0, 0); }
+    }
+    .pending-pair-slot .pair-base.pair-base-hit {
+      animation: pairBaseHit 100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
     .pending-pair-slot .pair-top {
       position: absolute;
-      top: -5px;
-      left: 6px;
+      top: -3px;
+      left: 4px;
       border: 2px solid #fde047;
-      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 0 8px rgba(253, 224, 71, 0.55), 0 3px 8px rgba(0, 0, 0, 0.55);
       z-index: 2;
     }
     .player-active-glow {
@@ -204,11 +239,21 @@
     .dekiyaku-banner-hold {
       animation: dekiyaku-hold 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
+    .app-shell {
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
+    #player-box-0 {
+      padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    }
+    #modal-content {
+      max-height: 85dvh;
+    }
   </style>
 </head>
-<body class="table-felt min-h-screen w-full flex flex-col select-none">
+<body class="table-felt app-shell w-full flex flex-col select-none">
   <!-- ヘッダー -->
-  <header class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 bg-black/35 border-b border-amber-200/20">
+  <header class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-1.5 bg-black/35 border-b border-amber-200/20">
     <div class="flex items-center gap-2 min-w-0">
       <span id="month-badge" class="px-2 py-0.5 rounded bg-amber-500 text-stone-950 font-bold text-xs whitespace-nowrap">1月</span>
       <span class="text-xs text-amber-100/90 font-semibold whitespace-nowrap">六高ルール 八八</span>
@@ -228,17 +273,17 @@
   </header>
 
   <!-- CPU / 他プレイヤー 3人横1列 -->
-  <section id="cpu-bar" class="grid grid-cols-3 gap-1.5 px-2 pt-2"></section>
+  <section id="cpu-bar" class="grid grid-cols-3 gap-1.5 px-2 pt-1.5"></section>
 
   <!-- ログ -->
-  <div class="px-2 pt-2 w-full max-w-lg mx-auto">
+  <div class="px-2 pt-1.5 w-full max-w-lg mx-auto">
     <div id="status-log" class="bg-black/40 border border-amber-200/20 rounded-lg px-3 py-1.5 text-center text-xs font-semibold text-amber-50 truncate">
       ゲーム準備中...
     </div>
   </div>
 
   <!-- 場札 & 山札エリア -->
-  <main class="flex-1 flex flex-col justify-center px-2 py-2 gap-2 w-full max-w-lg mx-auto">
+  <main class="flex-1 flex flex-col justify-center px-2 py-1.5 gap-1.5 w-full max-w-lg mx-auto">
     <div class="flex items-center gap-2">
       <!-- 山札 -->
       <div id="deck-box" class="relative flex flex-col items-center justify-center shrink-0">
@@ -251,7 +296,7 @@
       </div>
 
       <!-- 場札 -->
-      <div id="field-area" class="flex-1 min-h-[200px] bg-emerald-950/45 border border-amber-200/20 rounded-xl p-2 flex flex-wrap gap-2 items-center justify-center content-center">
+      <div id="field-area" class="flex-1 min-h-[200px] bg-emerald-950/45 border border-amber-200/20 rounded-xl p-2 flex flex-col gap-2 items-center justify-center">
       </div>
     </div>
 
@@ -260,7 +305,7 @@
   </main>
 
   <!-- 自分のエリア -->
-  <footer id="player-box-0" class="bg-black/40 border-t-2 border-amber-200/25 px-2 pt-2 pb-3 transition-all">
+  <footer id="player-box-0" class="bg-black/40 border-t-2 border-amber-200/25 px-2 pt-1.5 transition-all">
     <div class="max-w-lg mx-auto space-y-1.5">
       <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div class="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -274,7 +319,7 @@
         </button>
       </div>
       <div id="my-mini-area" class="flex flex-wrap items-center gap-y-1"></div>
-      <div id="my-hand" class="flex items-center justify-center gap-1 pt-1 pb-1 min-h-[100px]"></div>
+      <div id="my-hand" class="flex items-center justify-center gap-1 py-0.5 min-h-[90px]"></div>
     </div>
   </footer>
 
@@ -992,6 +1037,7 @@
       declareStep: 0,
       deck: [],
       field: [],
+      fieldRowCols: [3, 3],
       pendingCaptures: [],
       brokenShown: new Set(),
       isAnimating: false,
@@ -1418,6 +1464,132 @@
       return html;
     }
 
+    function inferFieldRowCols(field) {
+      const cols = [0, 0];
+      (field || []).forEach((c, idx) => {
+        if (!c) return;
+        const r = (c.fieldRow === 0 || c.fieldRow === 1) ? c.fieldRow : (idx < 3 ? 0 : 1);
+        const col = Number.isInteger(c.fieldCol) && c.fieldCol >= 0 ? c.fieldCol : null;
+        if (col !== null) {
+          cols[r] = Math.max(cols[r], col + 1);
+        } else {
+          cols[r] += 1;
+        }
+      });
+      return cols;
+    }
+
+    function ensureFieldLayout(container) {
+      if (!container) return [0, 0];
+      const field = Array.isArray(container.field) ? container.field : [];
+      container.field = field;
+      const used = [new Set(), new Set()];
+      const needAssign = [];
+
+      field.forEach((c, idx) => {
+        if (!c) return;
+        const hasValidRow = c.fieldRow === 0 || c.fieldRow === 1;
+        const hasValidCol = Number.isInteger(c.fieldCol) && c.fieldCol >= 0;
+        if (hasValidRow && hasValidCol && !used[c.fieldRow].has(c.fieldCol)) {
+          used[c.fieldRow].add(c.fieldCol);
+        } else {
+          needAssign.push({ c, idx });
+        }
+      });
+
+      needAssign.forEach(({ c, idx }) => {
+        const r = (c.fieldRow === 0 || c.fieldRow === 1) ? c.fieldRow : (idx < 3 ? 0 : 1);
+        let col = 0;
+        while (used[r].has(col)) col++;
+        c.fieldRow = r;
+        c.fieldCol = col;
+        used[r].add(col);
+      });
+
+      const inferred = inferFieldRowCols(field);
+      const rawCols = Array.isArray(container.fieldRowCols) && container.fieldRowCols.length === 2
+        ? container.fieldRowCols
+        : inferred;
+      container.fieldRowCols = [
+        Math.max(Number(rawCols[0]) || 0, inferred[0]),
+        Math.max(Number(rawCols[1]) || 0, inferred[1]),
+      ];
+      return container.fieldRowCols;
+    }
+
+    function pickNewFieldSlot(field, fieldRowCols) {
+      const list = Array.isArray(field) ? field : [];
+      const inferred = inferFieldRowCols(list);
+      const nextRowCols = (Array.isArray(fieldRowCols) && fieldRowCols.length === 2)
+        ? [Math.max(Number(fieldRowCols[0]) || 0, inferred[0]), Math.max(Number(fieldRowCols[1]) || 0, inferred[1])]
+        : inferred;
+
+      const realCount = [0, 0];
+      const occupied = [new Set(), new Set()];
+      list.forEach((c, idx) => {
+        if (!c) return;
+        const r = (c.fieldRow === 0 || c.fieldRow === 1) ? c.fieldRow : (idx < 3 ? 0 : 1);
+        const col = Number.isInteger(c.fieldCol) && c.fieldCol >= 0 ? c.fieldCol : 0;
+        occupied[r].add(col);
+        if (!c.pendingPair) realCount[r] += 1;
+      });
+
+      // 未回収の実札が少ない段（同数なら上段）を選ぶ
+      const row = realCount[0] <= realCount[1] ? 0 : 1;
+      let col = -1;
+      for (let i = 0; i < nextRowCols[row]; i++) {
+        if (!occupied[row].has(i)) {
+          col = i;
+          break;
+        }
+      }
+      if (col < 0) {
+        col = nextRowCols[row];
+        nextRowCols[row] = col + 1;
+      }
+      return { row, col, nextRowCols };
+    }
+
+    function getFieldCardMetrics(cols = 4, availWOverride = null) {
+      const n = Math.max(1, Number(cols) || 1);
+      let availW = availWOverride;
+      if (availW === null || availW === undefined) {
+        const fieldArea = (typeof document !== 'undefined') ? document.getElementById('field-area') : null;
+        availW = (fieldArea && fieldArea.clientWidth > 0) ? (fieldArea.clientWidth - 16) : 0;
+      }
+      if (availW <= 0 || (56 * n + 8 * (n - 1) <= availW)) {
+        return { cardW: 56, cardH: 90, gap: 8, isShrunk: false };
+      }
+      const gap = 6;
+      const fittedW = Math.floor((availW - gap * (n - 1)) / n);
+      const cardW = Math.max(28, Math.min(56, fittedW));
+      const cardH = Math.round(cardW * (90 / 56));
+      return { cardW, cardH, gap, isShrunk: cardW < 56 };
+    }
+
+    function compactFieldRowsIfNeeded(container, availWOverride = null) {
+      if (!container) return;
+      const rowCols = ensureFieldLayout(container);
+      const realCount = [0, 0];
+      container.field.forEach(c => {
+        if (c && !c.pendingPair) realCount[c.fieldRow] += 1;
+      });
+      const bothFit = realCount[0] <= 4 && realCount[1] <= 4;
+      const maxCols = Math.max(rowCols[0] || 0, rowCols[1] || 0, 1);
+      if (!bothFit || !getFieldCardMetrics(maxCols, availWOverride).isShrunk) return;
+
+      for (let r = 0; r < 2; r++) {
+        if (getFieldCardMetrics(rowCols[r], availWOverride).isShrunk) {
+          const items = container.field
+            .filter(c => c && c.fieldRow === r)
+            .sort((a, b) => a.fieldCol - b.fieldCol);
+          items.forEach((c, i) => { c.fieldCol = i; });
+          rowCols[r] = items.length;
+        }
+      }
+      container.fieldRowCols = rowCols;
+    }
+
     function dealMonthToPlayers(players, oyaIdx, useSet = false) {
       const deck = shuffle(createDeck());
       const field = [];
@@ -1436,14 +1608,17 @@
         p.preDelta = 0;
       });
 
-      // 実物準拠の配札順：3枚ずつ → 場3枚 → 4枚ずつ → 場3枚
+      // 実物準拠の配札順：3枚ずつ → 場上段3枚 → 4枚ずつ → 場下段3枚
       for (let r = 0; r < 3; r++) {
         declareOrder.forEach(idx => {
           players[idx].hand.push(deck.pop());
         });
       }
       for (let i = 0; i < 3; i++) {
-        field.push(deck.pop());
+        const c = deck.pop();
+        c.fieldRow = 0;
+        c.fieldCol = i;
+        field.push(c);
       }
       for (let r = 0; r < 4; r++) {
         declareOrder.forEach(idx => {
@@ -1451,7 +1626,10 @@
         });
       }
       for (let i = 0; i < 3; i++) {
-        field.push(deck.pop());
+        const c = deck.pop();
+        c.fieldRow = 1;
+        c.fieldCol = i;
+        field.push(c);
       }
       players.forEach(p => {
         p.dealtOrderIds = p.hand.map(c => c.id);
@@ -1461,10 +1639,14 @@
         p.teyaku = cands[0] || [];
       });
 
-      return { deck, field, declareOrder };
+      return { deck, field, fieldRowCols: [3, 3], declareOrder };
     }
 
-    function resolveFieldPlacement(field, playerName, card, targetObj = null) {
+    function resolveFieldPlacement(field, playerName, card, targetObj = null, fieldRowCols = null) {
+      const inferred = inferFieldRowCols(field);
+      const baseRowCols = (Array.isArray(fieldRowCols) && fieldRowCols.length === 2)
+        ? [Math.max(Number(fieldRowCols[0]) || 0, inferred[0]), Math.max(Number(fieldRowCols[1]) || 0, inferred[1])]
+        : inferred;
       const matches = field.filter(c => !c.pendingPair && c.month === card.month);
       if (matches.length === 3) {
         const targetCard = matches[0];
@@ -1472,7 +1654,12 @@
         const matchIdSet = new Set(matchedIds);
         const captured = [card, ...matches];
         const firstIdx = field.findIndex(c => c.id === targetCard.id);
-        const pairObj = { id: `pair-${targetCard.id}`, pendingPair: [targetCard, card] };
+        const pairObj = {
+          id: `pair-${targetCard.id}`,
+          pendingPair: [targetCard, card],
+          fieldRow: (targetCard.fieldRow === 0 || targetCard.fieldRow === 1) ? targetCard.fieldRow : 0,
+          fieldCol: Number.isInteger(targetCard.fieldCol) ? targetCard.fieldCol : 0,
+        };
         const nextField = [];
         field.forEach((c, i) => {
           if (i === firstIdx) nextField.push(pairObj);
@@ -1480,6 +1667,9 @@
         });
         return {
           nextField,
+          nextRowCols: baseRowCols,
+          placedRow: null,
+          placedCol: null,
           targetCard,
           matchedIds,
           captured,
@@ -1492,20 +1682,33 @@
           : matches.reduce((best, cur) => cur.points > best.points ? cur : best, matches[0]);
         const captured = [card, targetCard];
         const targetIdx = field.findIndex(c => c.id === targetCard.id);
-        const pairObj = { id: `pair-${targetCard.id}`, pendingPair: [targetCard, card] };
+        const pairObj = {
+          id: `pair-${targetCard.id}`,
+          pendingPair: [targetCard, card],
+          fieldRow: (targetCard.fieldRow === 0 || targetCard.fieldRow === 1) ? targetCard.fieldRow : 0,
+          fieldCol: Number.isInteger(targetCard.fieldCol) ? targetCard.fieldCol : 0,
+        };
         const nextField = field.slice();
         if (targetIdx >= 0) nextField[targetIdx] = pairObj;
         else nextField.push(pairObj);
         return {
           nextField,
+          nextRowCols: baseRowCols,
+          placedRow: null,
+          placedCol: null,
           targetCard,
           matchedIds: [targetCard.id],
           captured,
           logMsg: `${playerName}が${MONTHS[card.month]}の札を合わせました。`,
         };
       }
+      const slot = pickNewFieldSlot(field, baseRowCols);
+      const placedCard = { ...card, fieldRow: slot.row, fieldCol: slot.col };
       return {
-        nextField: [...field, card],
+        nextField: [...field, placedCard],
+        nextRowCols: slot.nextRowCols,
+        placedRow: slot.row,
+        placedCol: slot.col,
         targetCard: null,
         matchedIds: [],
         captured: [],
@@ -1515,6 +1718,9 @@
 
     function commitPendingFieldPlacement(container, res) {
       container.field = res.nextField;
+      if (Array.isArray(res.nextRowCols)) {
+        container.fieldRowCols = res.nextRowCols.slice();
+      }
       if (res.targetCard) {
         container.pendingCaptures = Array.isArray(container.pendingCaptures) ? container.pendingCaptures : [];
         container.pendingCaptures.push({ targetId: res.targetCard.id, cards: res.captured });
@@ -1529,6 +1735,7 @@
       }
       container.field = (container.field || []).filter(c => c && !c.pendingPair);
       container.pendingCaptures = [];
+      compactFieldRowsIfNeeded(container);
       return capturedAll;
     }
 
@@ -1600,6 +1807,7 @@
       const dealt = dealMonthToPlayers(state.players, state.oyaIdx, true);
       state.deck = dealt.deck;
       state.field = dealt.field;
+      state.fieldRowCols = dealt.fieldRowCols.slice();
       state.declareOrder = dealt.declareOrder;
       state.declareStep = 0;
 
@@ -1953,20 +2161,58 @@
       return el;
     }
 
+    function updateFieldCardSize(maxCols = 4) {
+      const fieldArea = document.getElementById('field-area');
+      if (!fieldArea) return;
+      const { cardW, cardH, gap } = getFieldCardMetrics(maxCols);
+      fieldArea.style.setProperty('--field-card-w', `${cardW}px`);
+      fieldArea.style.setProperty('--field-card-h', `${cardH}px`);
+      fieldArea.style.setProperty('--field-gap', `${gap}px`);
+    }
+
+    window.addEventListener('resize', () => {
+      const rc = Array.isArray(state.fieldRowCols) ? state.fieldRowCols : [3, 3];
+      updateFieldCardSize(Math.max(rc[0] || 0, rc[1] || 0, 1));
+    });
+
+    const PAIR_TOP_OFFSET_X = 4;
+    const PAIR_TOP_OFFSET_Y = -3;
+
     async function animateCardPlay(pIdx, card, source, targetRect = null, isMatch = false, startRectOverride = null) {
       const srcEl = source === 'deck' ? document.getElementById('deck-box') : getPlayerBoxEl(pIdx);
       const startRect = startRectOverride || srcEl.getBoundingClientRect();
       const dest = targetRect
-        ? { left: targetRect.left, top: targetRect.top }
+        ? {
+            left: targetRect.left + (isMatch ? PAIR_TOP_OFFSET_X : 0),
+            top: targetRect.top + (isMatch ? PAIR_TOP_OFFSET_Y : 0)
+          }
         : getEmptyFieldSpotRect();
+      const landScale = (targetRect && targetRect.width) ? (targetRect.width / 56) : 1;
       const label = source === 'deck' ? '山札' : `${state.players[pIdx].name}：手札`;
       const el = createFlyingCardEl(card, startRect, label);
+      el.style.transformOrigin = '0 0';
 
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      el.style.transition = `transform ${speedMs(450)}ms cubic-bezier(0.22, 1, 0.36, 1)`;
-      el.style.transform = `translate3d(${dest.left}px, ${dest.top}px, 0) scale(1.06)`;
-      setTimeout(() => playCardSound(isMatch ? 'slap_high' : 'slap'), speedMs(280));
-      await wait(speedMs(700));
+      const flyMs = speedMs(380);
+      await new Promise(resolve => {
+        let done = false;
+        let timer = null;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (timer) clearTimeout(timer);
+          el.removeEventListener('transitionend', onEnd);
+          resolve();
+        };
+        const onEnd = (e) => {
+          if (e.target === el && e.propertyName === 'transform') finish();
+        };
+        el.addEventListener('transitionend', onEnd);
+        timer = setTimeout(finish, flyMs + 60);
+        el.style.transition = `transform ${flyMs}ms cubic-bezier(0.25, 0.46, 0.45, 0.94)`;
+        el.style.transform = `translate3d(${dest.left}px, ${dest.top}px, 0) scale(${landScale})`;
+      });
+      if (el.isConnected) playCardSound(isMatch ? 'slap_high' : 'slap');
       el.remove();
     }
 
@@ -2043,20 +2289,22 @@
       if (onLand) onLand();
     }
 
-    async function animateDealFieldBatch(cards, deckBoxRect, isCanceled, onCardLand) {
-      const fieldArea = document.getElementById('field-area');
-      if (!fieldArea || !Array.isArray(cards) || cards.length === 0) return;
+    async function animateDealFieldBatch(cards, rowIdx, deckBoxRect, isCanceled, onCardLand) {
+      const rowEl = document.getElementById(`field-row-${rowIdx}`) || document.getElementById('field-area');
+      if (!rowEl || !Array.isArray(cards) || cards.length === 0) return;
 
-      const placeholders = cards.map(c => {
+      const placeholders = cards.map((c, idx) => {
         const el = document.createElement('div');
         el.className = `hana-card ${spriteFailed ? 'card-fallback' : ''}`;
         el.setAttribute('data-card-id', c.id);
+        el.setAttribute('data-row', String(rowIdx));
+        el.setAttribute('data-col', String(Number.isInteger(c.fieldCol) ? c.fieldCol : idx));
         if (!spriteFailed) el.style.cssText = cardPosStyle(c);
         el.style.visibility = 'hidden';
-        fieldArea.appendChild(el);
+        rowEl.appendChild(el);
         return el;
       });
-      void fieldArea.offsetWidth;
+      void rowEl.offsetWidth;
 
       const tasks = cards.map(async (card, i) => {
         if (isCanceled()) return;
@@ -2133,7 +2381,8 @@
       // stateのデータは保持したまま、DOMのみ初期状態へリセットする
       let deckCount = 48;
       deckCountEl.textContent = String(deckCount);
-      fieldArea.innerHTML = '';
+      updateFieldCardSize(3);
+      fieldArea.innerHTML = '<div id="field-row-0" class="field-row"></div><div id="field-row-1" class="field-row"></div>';
       myHandEl.innerHTML = '';
       [1, 2, 3].forEach(idx => {
         const box = document.getElementById(`player-box-${idx}`);
@@ -2182,8 +2431,8 @@
         }
       };
 
-      const dealFieldCards = async (cards) => {
-        await animateDealFieldBatch(cards, deckBoxRect, isCanceled, () => {
+      const dealFieldCards = async (cards, rowIdx) => {
+        await animateDealFieldBatch(cards, rowIdx, deckBoxRect, isCanceled, () => {
           deckCount -= 1;
           deckCountEl.textContent = String(deckCount);
         });
@@ -2198,8 +2447,8 @@
       await wait(speedMs(DEAL_BEAT_MS));
       if (isCanceled()) { cancelDealAnimation(); return false; }
 
-      // ii) 場札を3枚出す
-      await dealFieldCards(state.field.slice(0, 3));
+      // ii) 場札上段を3枚出す
+      await dealFieldCards(state.field.slice(0, 3), 0);
       if (isCanceled()) { cancelDealAnimation(); return false; }
       await wait(speedMs(DEAL_BEAT_MS));
       if (isCanceled()) { cancelDealAnimation(); return false; }
@@ -2210,8 +2459,8 @@
       await wait(speedMs(DEAL_BEAT_MS));
       if (isCanceled()) { cancelDealAnimation(); return false; }
 
-      // iv) 場札を3枚出す
-      await dealFieldCards(state.field.slice(3, 6));
+      // iv) 場札下段を3枚出す
+      await dealFieldCards(state.field.slice(3, 6), 1);
       if (isCanceled()) { cancelDealAnimation(); return false; }
       await wait(speedMs(280));
       if (isCanceled()) { cancelDealAnimation(); return false; }
@@ -2286,10 +2535,35 @@
 
       let targetRect = null;
       let targetEl = null;
+      let placedPlaceholder = null;
+      let emptySlotEl = null;
+      const isPlacedWithSlot = !step.targetCard && (step.placedRow === 0 || step.placedRow === 1) && Number.isInteger(step.placedCol);
+      const placedRowEl = isPlacedWithSlot ? document.getElementById(`field-row-${step.placedRow}`) : null;
+
       if (step.targetCard) {
         targetEl = document.querySelector(`#field-area [data-card-id="${step.targetCard.id}"]`);
         if (targetEl) targetRect = targetEl.getBoundingClientRect();
+      } else if (placedRowEl && step.card) {
+        emptySlotEl = placedRowEl.querySelector(`.field-empty-slot[data-row="${step.placedRow}"][data-col="${step.placedCol}"]`);
+        if (emptySlotEl) {
+          targetRect = emptySlotEl.getBoundingClientRect();
+        } else {
+          if (Array.isArray(step.nextRowCols) && step.nextRowCols.length === 2) {
+            updateFieldCardSize(Math.max(step.nextRowCols[0] || 0, step.nextRowCols[1] || 0, 1));
+          }
+          placedPlaceholder = document.createElement('div');
+          placedPlaceholder.className = `hana-card ${spriteFailed ? 'card-fallback' : ''}`;
+          placedPlaceholder.setAttribute('data-card-id', step.card.id);
+          placedPlaceholder.setAttribute('data-row', String(step.placedRow));
+          placedPlaceholder.setAttribute('data-col', String(step.placedCol));
+          placedPlaceholder.style.cssText = cardPosStyle(step.card);
+          placedPlaceholder.style.visibility = 'hidden';
+          placedRowEl.appendChild(placedPlaceholder);
+          void placedRowEl.offsetWidth;
+          targetRect = placedPlaceholder.getBoundingClientRect();
+        }
       }
+
       await animateCardPlay(viewPIdx, step.card, step.source, targetRect, !!step.targetCard, startRectOverride);
 
       if (step.source === 'hand' && step.card && state.players[viewPIdx]) {
@@ -2302,25 +2576,47 @@
 
       if (step.targetCard) {
         if (targetEl) {
+          const pairRow = targetEl.getAttribute('data-row') ?? String((step.targetCard.fieldRow === 0 || step.targetCard.fieldRow === 1) ? step.targetCard.fieldRow : 0);
+          const pairCol = targetEl.getAttribute('data-col') ?? String(Number.isInteger(step.targetCard.fieldCol) ? step.targetCard.fieldCol : 0);
           const pairEl = document.createElement('div');
           pairEl.className = 'pending-pair-slot';
           pairEl.setAttribute('data-pair-id', `pair-${step.targetCard.id}`);
+          pairEl.setAttribute('data-row', pairRow);
+          pairEl.setAttribute('data-col', pairCol);
           pairEl.innerHTML = `
-            <div class="hana-card pair-base ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(step.targetCard)}"></div>
+            <div class="hana-card pair-base pair-base-hit ${spriteFailed ? 'card-fallback' : ''}" style="animation-duration:${speedMs(100)}ms; ${cardPosStyle(step.targetCard)}"></div>
             <div class="hana-card pair-top ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(step.card)}"></div>
           `;
           targetEl.replaceWith(pairEl);
           if (pendingPairs) pendingPairs.push(pairEl);
 
-          // 3枚マッチ（4枚総取り）の場合は残りの同月2枚も場から即座に取り除く
+          // 3枚マッチ（4枚総取り）の場合は残りの同月2枚を空き枠へ差し替えて位置を維持する
           if (Array.isArray(step.matchedIds) && step.matchedIds.length > 1) {
             step.matchedIds.forEach(mid => {
               if (mid === step.targetCard.id) return;
               const extraEl = document.querySelector(`#field-area [data-card-id="${mid}"]`);
-              if (extraEl) extraEl.remove();
+              if (extraEl) {
+                const emptyEl = document.createElement('div');
+                emptyEl.className = 'field-empty-slot';
+                const er = extraEl.getAttribute('data-row');
+                const ec = extraEl.getAttribute('data-col');
+                if (er !== null) emptyEl.setAttribute('data-row', er);
+                if (ec !== null) emptyEl.setAttribute('data-col', ec);
+                extraEl.replaceWith(emptyEl);
+              }
             });
           }
         }
+      } else if (placedPlaceholder) {
+        placedPlaceholder.style.visibility = 'visible';
+      } else if (emptySlotEl && step.card) {
+        const placed = document.createElement('div');
+        placed.className = `hana-card ${spriteFailed ? 'card-fallback' : ''}`;
+        placed.setAttribute('data-card-id', step.card.id);
+        placed.setAttribute('data-row', String(step.placedRow));
+        placed.setAttribute('data-col', String(step.placedCol));
+        placed.style.cssText = cardPosStyle(step.card);
+        emptySlotEl.replaceWith(placed);
       } else {
         const fieldArea = document.getElementById('field-area');
         if (fieldArea && step.card) {
@@ -2331,6 +2627,8 @@
           fieldArea.appendChild(placed);
         }
       }
+      // 着地・音・枠発光を同一タイミングで反映したあと、視認用の間を置く
+      await wait(speedMs(250));
     }
 
     async function handleHumanHandCardTap(card) {
@@ -2366,13 +2664,16 @@
         target = pick.target;
       }
 
-      const res = resolveFieldPlacement(state.field, p.name, card, target);
+      const res = resolveFieldPlacement(state.field, p.name, card, target, state.fieldRowCols);
       await animatePlayStepOnDom(pIdx, {
         source,
         card,
         targetCard: res.targetCard,
         matchedIds: res.matchedIds,
         captured: res.captured,
+        placedRow: res.placedRow,
+        placedCol: res.placedCol,
+        nextRowCols: res.nextRowCols,
       });
       if (state.phase !== 'play') return false;
 
@@ -2888,6 +3189,40 @@
       ).join('');
     }
 
+    function renderFieldArea() {
+      const fieldArea = document.getElementById('field-area');
+      if (!fieldArea) return;
+      const rowCols = ensureFieldLayout(state);
+      const maxCols = Math.max(rowCols[0] || 0, rowCols[1] || 0, 1);
+      updateFieldCardSize(maxCols);
+
+      const renderRowHtml = (rowIdx) => {
+        const slotCount = rowCols[rowIdx] || 0;
+        const byCol = new Map();
+        state.field.forEach(c => {
+          if (c && c.fieldRow === rowIdx) byCol.set(c.fieldCol, c);
+        });
+        const slotsHtml = [];
+        for (let col = 0; col < slotCount; col++) {
+          const c = byCol.get(col);
+          if (!c) {
+            slotsHtml.push(`<div class="field-empty-slot" data-row="${rowIdx}" data-col="${col}"></div>`);
+          } else if (c.pendingPair) {
+            const [base, top] = c.pendingPair;
+            slotsHtml.push(`<div class="pending-pair-slot" data-pair-id="${c.id}" data-row="${rowIdx}" data-col="${col}">
+              <div class="hana-card pair-base ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(base)}"></div>
+              <div class="hana-card pair-top ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(top)}"></div>
+            </div>`);
+          } else {
+            slotsHtml.push(`<div class="hana-card ${spriteFailed ? 'card-fallback' : ''}" data-card-id="${c.id}" data-row="${rowIdx}" data-col="${col}" style="${cardPosStyle(c)}"></div>`);
+          }
+        }
+        return `<div id="field-row-${rowIdx}" class="field-row">${slotsHtml.join('')}</div>`;
+      };
+
+      fieldArea.innerHTML = renderRowHtml(0) + renderRowHtml(1);
+    }
+
     function renderAll() {
       const themeBg = MONTH_THEMES[(state.monthNum - 1) % 12];
       document.documentElement.style.setProperty('--felt-bg', themeBg);
@@ -2951,17 +3286,7 @@
         </div>`;
       }).join('');
 
-      const fieldArea = document.getElementById('field-area');
-      fieldArea.innerHTML = state.field.map(c => {
-        if (c.pendingPair) {
-          const [base, top] = c.pendingPair;
-          return `<div class="pending-pair-slot" data-pair-id="${c.id}">
-            <div class="hana-card pair-base ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(base)}"></div>
-            <div class="hana-card pair-top ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(top)}"></div>
-          </div>`;
-        }
-        return `<div class="hana-card ${spriteFailed ? 'card-fallback' : ''}" data-card-id="${c.id}" style="${cardPosStyle(c)}"></div>`;
-      }).join('');
+      renderFieldArea();
 
       const me = state.players[0];
       const myNameLabel = document.getElementById('my-name-label');
@@ -3178,6 +3503,7 @@
           revealedIds: new Set(Array.isArray(p.revealedIds) ? p.revealedIds : []),
           chonShown: new Set(Array.isArray(p.chonShown) ? p.chonShown : []),
         }));
+        ensureFieldLayout(state);
         return true;
       } catch (err) {
         console.warn('保存データの読み込みに失敗しました:', err);
@@ -3949,7 +4275,7 @@
     }
 
     function buildOnlineMonthState(players, yearNum, monthNum, oyaIdx, yearlyHistory) {
-      const { deck, field, declareOrder } = dealMonthToPlayers(players, oyaIdx, false);
+      const { deck, field, fieldRowCols, declareOrder } = dealMonthToPlayers(players, oyaIdx, false);
 
       const pendingTeyakuPicks = players
         .map((p, idx) => (!p.isCpu && (p.teyakuCandidates || []).filter(c => c.length > 0).length >= 2 ? idx : -1))
@@ -3971,6 +4297,7 @@
         declareStep: 0,
         deck,
         field,
+        fieldRowCols,
         pendingCaptures: [],
         brokenShown: [],
         pendingTeyakuPicks,
@@ -4020,6 +4347,7 @@
       next.deck = Array.isArray(next.deck) ? next.deck : [];
       next.field = Array.isArray(next.field) ? next.field : [];
       next.pendingCaptures = Array.isArray(next.pendingCaptures) ? next.pendingCaptures : [];
+      ensureFieldLayout(next);
       next.brokenShown = Array.isArray(next.brokenShown) ? next.brokenShown : [];
       next.onlineAcks = Array.isArray(next.onlineAcks) ? next.onlineAcks : [];
       if (Array.isArray(next.players)) {
@@ -4121,11 +4449,20 @@
         // 先に残していた手札の仮ペア分を取得しておき、山札着地後にまとめて回収させる
         const handCaptured = (Array.isArray(next.pendingCaptures) ? next.pendingCaptures : [])
           .flatMap(pc => pc.cards || []);
-        const deckRes = resolveFieldPlacement(next.field, p.name, drawnCard, target || null);
+        const deckRes = resolveFieldPlacement(next.field, p.name, drawnCard, target || null, next.fieldRowCols);
         commitPendingFieldPlacement(next, deckRes);
         next.lastLog = deckRes.logMsg;
         flushPendingCapturesToPlayer(next, pIdx);
-        const steps = [{ source: 'deck', card: drawnCard, targetCard: deckRes.targetCard, matchedIds: deckRes.matchedIds, captured: deckRes.captured }];
+        const steps = [{
+          source: 'deck',
+          card: drawnCard,
+          targetCard: deckRes.targetCard,
+          matchedIds: deckRes.matchedIds,
+          captured: deckRes.captured,
+          placedRow: deckRes.placedRow,
+          placedCol: deckRes.placedCol,
+          nextRowCols: deckRes.nextRowCols,
+        }];
         next.lastEvent = {
           id: nextOnlineEventId(next),
           playerIdx: pIdx,
@@ -4260,10 +4597,19 @@
       const card = p.hand.splice(cardIdx, 1)[0];
       const target = targetId ? gs.field.find(c => !c.pendingPair && c.id === targetId) : null;
 
-      const handRes = resolveFieldPlacement(gs.field, p.name, card, target);
+      const handRes = resolveFieldPlacement(gs.field, p.name, card, target, gs.fieldRowCols);
       commitPendingFieldPlacement(gs, handRes);
       gs.lastLog = handRes.logMsg;
-      const steps = [{ source: 'hand', card, targetCard: handRes.targetCard, matchedIds: handRes.matchedIds, captured: handRes.captured }];
+      const steps = [{
+        source: 'hand',
+        card,
+        targetCard: handRes.targetCard,
+        matchedIds: handRes.matchedIds,
+        captured: handRes.captured,
+        placedRow: handRes.placedRow,
+        placedCol: handRes.placedCol,
+        nextRowCols: handRes.nextRowCols,
+      }];
 
       if (gs.deck.length > 0) {
         const drawnPeek = gs.deck[gs.deck.length - 1];
@@ -4288,10 +4634,19 @@
         }
 
         const drawn = gs.deck.pop();
-        const deckRes = resolveFieldPlacement(gs.field, p.name, drawn, null);
+        const deckRes = resolveFieldPlacement(gs.field, p.name, drawn, null, gs.fieldRowCols);
         commitPendingFieldPlacement(gs, deckRes);
         gs.lastLog = deckRes.logMsg;
-        steps.push({ source: 'deck', card: drawn, targetCard: deckRes.targetCard, matchedIds: deckRes.matchedIds, captured: deckRes.captured });
+        steps.push({
+          source: 'deck',
+          card: drawn,
+          targetCard: deckRes.targetCard,
+          matchedIds: deckRes.matchedIds,
+          captured: deckRes.captured,
+          placedRow: deckRes.placedRow,
+          placedCol: deckRes.placedCol,
+          nextRowCols: deckRes.nextRowCols,
+        });
       }
 
       flushPendingCapturesToPlayer(gs, pIdx);
@@ -4486,7 +4841,9 @@
       state.declareStep = gs.declareStep || 0;
       state.deck = Array.isArray(gs.deck) ? gs.deck : [];
       state.field = Array.isArray(gs.field) ? gs.field : [];
+      state.fieldRowCols = Array.isArray(gs.fieldRowCols) ? gs.fieldRowCols.slice() : null;
       state.pendingCaptures = Array.isArray(gs.pendingCaptures) ? gs.pendingCaptures : [];
+      ensureFieldLayout(state);
       state.brokenShown = new Set(Array.isArray(gs.brokenShown) ? gs.brokenShown : []);
       state.isAnimating = false;
 
