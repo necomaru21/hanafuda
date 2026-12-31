@@ -215,8 +215,8 @@
       <span id="room-badge" class="hidden px-1.5 py-0.5 rounded bg-sky-500/30 border border-sky-300/60 text-sky-200 font-bold text-[10px] whitespace-nowrap"></span>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
-      <button id="mute-btn" onclick="toggleMute()" title="音声オン/オフ" aria-label="音声オン/オフ" class="w-7 h-7 flex items-center justify-center rounded bg-stone-800/80 border border-amber-200/30 text-sm leading-none text-amber-100">
-        🔊
+      <button id="settings-btn" onclick="openSettingsModal('game')" title="設定" aria-label="設定" class="w-7 h-7 flex items-center justify-center rounded bg-stone-800/80 border border-amber-200/30 text-sm leading-none text-amber-100">
+        ⚙
       </button>
       <button onclick="openRulesModal()" class="px-2 py-1 rounded bg-stone-800/80 border border-amber-200/30 text-[11px] font-bold text-amber-100 whitespace-nowrap">
         役一覧
@@ -315,8 +315,59 @@
     // =========================================================================
     // 1. 音声（Web Audio API 合成：厚紙のペチッ／花合わせの高め音）
     // =========================================================================
+    const SETTINGS_SEEN_KEY = 'hanafuda88_settings_seen_v1';
+    const SOUND_ENABLED_KEY = 'hanafuda88_sound_enabled_v1';
+    const ANIM_SPEED_KEY = 'hanafuda88_anim_speed_v1';
+    // 1.0を中心に0.5方向3段階・2.0方向3段階の対数軸（2^(k/3)）7段階
+    const ANIM_SPEED_STEPS = [0.5, 0.63, 0.79, 1.0, 1.26, 1.59, 2.0];
+
+    function markSettingsSeen() {
+      try { localStorage.setItem(SETTINGS_SEEN_KEY, '1'); } catch {}
+    }
+
+    function isFirstPlaySetupNeeded() {
+      try {
+        return !(
+          localStorage.getItem(SETTINGS_SEEN_KEY) ||
+          localStorage.getItem(CPU_LEVEL_KEY) ||
+          localStorage.getItem(ANIM_SPEED_KEY) ||
+          localStorage.getItem(SOUND_ENABLED_KEY) ||
+          localStorage.getItem(SAVE_KEY) ||
+          localStorage.getItem(LAST_MODE_KEY)
+        );
+      } catch {
+        return false;
+      }
+    }
+
+    function getAnimSpeedIndex(val) {
+      const num = Number(val);
+      if (!Number.isFinite(num) || num <= 0) return 3;
+      let bestIdx = 3;
+      let bestDiff = Infinity;
+      ANIM_SPEED_STEPS.forEach((step, idx) => {
+        const diff = Math.abs(Math.log(num) - Math.log(step));
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestIdx = idx;
+        }
+      });
+      return bestIdx;
+    }
+
     let audioCtx = null;
-    let isMuted = false;
+    let isMuted = (() => {
+      try { return localStorage.getItem(SOUND_ENABLED_KEY) === '0'; } catch { return false; }
+    })();
+    let animSpeed = (() => {
+      try {
+        const raw = localStorage.getItem(ANIM_SPEED_KEY);
+        if (raw === null) return 1.0;
+        return ANIM_SPEED_STEPS[getAnimSpeedIndex(raw)];
+      } catch {
+        return 1.0;
+      }
+    })();
 
     function ensureAudioCtx() {
       if (isMuted) return null;
@@ -329,11 +380,17 @@
       return audioCtx;
     }
 
-    function toggleMute() {
-      isMuted = !isMuted;
-      const btn = document.getElementById('mute-btn');
-      if (btn) btn.textContent = isMuted ? '🔇' : '🔊';
-      if (!isMuted) playCardSound('deal');
+    function setSoundEnabled(enabled, returnTarget = 'game') {
+      isMuted = !enabled;
+      try { localStorage.setItem(SOUND_ENABLED_KEY, enabled ? '1' : '0'); } catch {}
+      if (enabled) playCardSound('deal');
+      openSettingsModal(returnTarget);
+    }
+
+    function setAnimSpeedByIndex(idx) {
+      const clamped = Math.max(0, Math.min(ANIM_SPEED_STEPS.length - 1, Math.round(Number(idx) || 0)));
+      animSpeed = ANIM_SPEED_STEPS[clamped];
+      try { localStorage.setItem(ANIM_SPEED_KEY, String(animSpeed)); } catch {}
     }
 
     function playCardSound(kind = 'slap') {
@@ -467,7 +524,7 @@
 
     document.addEventListener('click', (e) => {
       const btn = e.target.closest('button');
-      if (!btn || btn.id === 'mute-btn' || btn.disabled) return;
+      if (!btn || btn.dataset.noClickSound === '1' || btn.disabled) return;
       playCardSound('slap');
     }, true);
 
@@ -634,6 +691,7 @@
       playerEl.className = `text-xs font-bold tracking-widest mb-0.5 ${theme.playerClass}`;
       titleEl.className = `text-2xl font-black tracking-widest drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] ${theme.titleClass}`;
       banner.className = `dekiyaku-banner w-full py-4 px-4 bg-gradient-to-r from-transparent to-transparent border-y-2 text-center ${theme.bannerClass}`;
+      banner.style.animationDuration = `${speedMs(1900)}ms`;
 
       overlay.classList.remove('hidden');
       banner.classList.remove('dekiyaku-banner');
@@ -707,6 +765,7 @@
       titleEl.textContent = text;
       titleEl.className = `text-2xl font-black tracking-widest drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] ${theme.titleClass}`;
       banner.className = `dekiyaku-banner w-full py-4 px-4 bg-gradient-to-r from-transparent to-transparent border-y-2 text-center ${theme.bannerClass}`;
+      banner.style.animationDuration = `${speedMs(1900)}ms`;
 
       overlay.classList.remove('hidden');
       banner.classList.remove('dekiyaku-banner');
@@ -839,7 +898,8 @@
     }
 
     function speedMs(ms) {
-      return isFastForward() ? Math.round(ms / 4) : ms;
+      const fastMul = isFastForward() ? 4 : 1;
+      return Math.max(16, Math.round(ms / (animSpeed * fastMul)));
     }
 
     // =========================================================================
@@ -871,11 +931,20 @@
       }
     })();
 
-    function setCpuLevel(level) {
+    function setCpuLevel(level, returnTarget = null) {
       if (level !== 'weak' && level !== 'normal' && level !== 'strong') return;
       cpuLevel = level;
-      try { localStorage.setItem(CPU_LEVEL_KEY, level); } catch {}
-      showTitleModal();
+      try {
+        localStorage.setItem(CPU_LEVEL_KEY, level);
+        localStorage.setItem(SETTINGS_SEEN_KEY, '1');
+      } catch {}
+      // 待機部屋在室中はFirebaseにも即時反映し、ホストの強さ変更を全員へ同期する
+      if (online.roomRef && !online.inGame) {
+        online.roomRef.child(`members/${online.clientId}/cpuLevel`).set(level).catch(() => {});
+      }
+      if (returnTarget) {
+        openSettingsModal(returnTarget);
+      }
     }
 
     function createEmptyStats() {
@@ -1357,6 +1426,7 @@
       players.forEach(p => {
         p.startMon = p.mon;
         p.hand = [];
+        p.dealtOrderIds = [];
         p.captured = [];
         p.folded = false;
         p.teyaku = [];
@@ -1366,15 +1436,25 @@
         p.preDelta = 0;
       });
 
-      for (let r = 0; r < 7; r++) {
+      // 実物準拠の配札順：3枚ずつ → 場3枚 → 4枚ずつ → 場3枚
+      for (let r = 0; r < 3; r++) {
         declareOrder.forEach(idx => {
           players[idx].hand.push(deck.pop());
         });
       }
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 3; i++) {
+        field.push(deck.pop());
+      }
+      for (let r = 0; r < 4; r++) {
+        declareOrder.forEach(idx => {
+          players[idx].hand.push(deck.pop());
+        });
+      }
+      for (let i = 0; i < 3; i++) {
         field.push(deck.pop());
       }
       players.forEach(p => {
+        p.dealtOrderIds = p.hand.map(c => c.id);
         p.hand.sort((a, b) => a.month - b.month || a.col - b.col);
         const cands = evaluateTeyakuCandidates(p.hand);
         p.teyakuCandidates = cands;
@@ -1527,11 +1607,16 @@
 
       renderAll();
       setLog(`${state.monthNum}月：親は${oya.name}です。`);
-      for (let i = 0; i < 4; i++) {
-        setTimeout(() => playCardSound('deal'), i * 70);
-      }
 
-      await wait(450);
+      let dealOk = false;
+      state.isAnimating = true;
+      try {
+        dealOk = await animateMonthDeal(() => state.phase === 'declare');
+      } finally {
+        state.isAnimating = false;
+      }
+      if (!dealOk || state.phase !== 'declare') return;
+      renderAll();
 
       const me = state.players[0];
       const validCands = me.teyakuCandidates.filter(c => c.length > 0);
@@ -1590,7 +1675,7 @@
           state.declareStep++;
           renderAll();
           processNextDeclare();
-        }, 650);
+        }, speedMs(650));
       }
     }
 
@@ -1885,6 +1970,261 @@
       el.remove();
     }
 
+    let dealAnimToken = 0;
+
+    function cancelDealAnimation() {
+      dealAnimToken++;
+      document.querySelectorAll('.flying-card').forEach(el => el.remove());
+    }
+
+    function createFlyingBundleEl(count, startRect) {
+      const stepX = 28;
+      const totalW = 56 + (count - 1) * stepX;
+      const container = document.createElement('div');
+      container.className = 'flying-card';
+      container.style.width = `${totalW}px`;
+      container.style.border = 'none';
+      container.style.background = 'none';
+      container.style.boxShadow = 'none';
+      const startLeft = startRect.left + startRect.width / 2 - totalW / 2;
+      const startTop = startRect.top + startRect.height / 2 - 45;
+      container.style.transform = `translate3d(${startLeft}px, ${startTop}px, 0)`;
+      for (let i = 0; i < count; i++) {
+        const cardEl = document.createElement('div');
+        cardEl.className = 'hana-card card-back';
+        cardEl.style.position = 'absolute';
+        cardEl.style.left = `${i * stepX}px`;
+        cardEl.style.top = `${-i * 1.5}px`;
+        cardEl.style.zIndex = String(i + 1);
+        container.appendChild(cardEl);
+      }
+      document.body.appendChild(container);
+      return container;
+    }
+
+    function getMyDealtHandCards() {
+      const me = state.players[0];
+      if (!me || !Array.isArray(me.hand)) return [];
+      const orderIds = Array.isArray(me.dealtOrderIds) ? me.dealtOrderIds : [];
+      if (orderIds.length !== me.hand.length) return me.hand.slice();
+      const byId = new Map(me.hand.map(c => [c.id, c]));
+      const ordered = orderIds.map(id => byId.get(id)).filter(Boolean);
+      return ordered.length === me.hand.length ? ordered : me.hand.slice();
+    }
+
+    function appendMyHandCardEls(myHandEl, cards) {
+      cards.forEach(c => {
+        const el = document.createElement('div');
+        el.className = `hana-card ${spriteFailed ? 'card-fallback' : ''}`;
+        el.dataset.handCardId = String(c.id);
+        if (!spriteFailed) el.style.cssText += cardPosStyle(c);
+        myHandEl.appendChild(el);
+      });
+    }
+
+    async function animateDealBundleToPlayer(pIdx, count, deckBoxRect, isCanceled, onLand) {
+      const destEl = document.getElementById(pIdx === 0 ? 'my-hand' : `player-box-${pIdx}`);
+      if (!destEl) return;
+      const totalW = 56 + (count - 1) * 28;
+      const destRect = destEl.getBoundingClientRect();
+      const destLeft = destRect.left + destRect.width / 2 - totalW / 2;
+      const destTop = destRect.top + destRect.height / 2 - 45;
+      const scale = pIdx === 0 ? 1 : 0.45;
+      const el = createFlyingBundleEl(count, deckBoxRect);
+
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (isCanceled()) { el.remove(); return; }
+      el.style.transition = `transform ${speedMs(340)}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      el.style.transform = `translate3d(${destLeft}px, ${destTop}px, 0) scale(${scale})`;
+      await wait(speedMs(355));
+      el.remove();
+      if (isCanceled()) return;
+      playCardSound('deal');
+      if (onLand) onLand();
+    }
+
+    async function animateDealFieldBatch(cards, deckBoxRect, isCanceled, onCardLand) {
+      const fieldArea = document.getElementById('field-area');
+      if (!fieldArea || !Array.isArray(cards) || cards.length === 0) return;
+
+      const placeholders = cards.map(c => {
+        const el = document.createElement('div');
+        el.className = `hana-card ${spriteFailed ? 'card-fallback' : ''}`;
+        el.setAttribute('data-card-id', c.id);
+        if (!spriteFailed) el.style.cssText = cardPosStyle(c);
+        el.style.visibility = 'hidden';
+        fieldArea.appendChild(el);
+        return el;
+      });
+      void fieldArea.offsetWidth;
+
+      const tasks = cards.map(async (card, i) => {
+        if (isCanceled()) return;
+        const targetEl = placeholders[i];
+        const targetRect = targetEl.getBoundingClientRect();
+        const flyEl = createFlyingCardEl(card, deckBoxRect, '');
+
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        if (isCanceled()) { flyEl.remove(); return; }
+        flyEl.style.transition = `transform ${speedMs(340)}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+        flyEl.style.transform = `translate3d(${targetRect.left}px, ${targetRect.top}px, 0)`;
+        await wait(speedMs(355));
+        flyEl.remove();
+        if (isCanceled()) return;
+        targetEl.style.visibility = 'visible';
+        if (i === 0) playCardSound('deal');
+        if (onCardLand) onCardLand();
+      });
+      await Promise.all(tasks);
+    }
+
+    async function animateMyHandGatherAndSort(sortedCards, isCanceled) {
+      const myHandEl = document.getElementById('my-hand');
+      if (!myHandEl || !Array.isArray(sortedCards) || sortedCards.length === 0) return;
+
+      const handRect = myHandEl.getBoundingClientRect();
+      const centerX = handRect.left + handRect.width / 2;
+
+      // 1. 配られた順（未整列）の全札を中央へスライドして集める
+      const currentEls = Array.from(myHandEl.querySelectorAll('.hana-card'));
+      currentEls.forEach(el => {
+        const r = el.getBoundingClientRect();
+        const dx = centerX - (r.left + r.width / 2);
+        el.style.transition = `transform ${speedMs(340)}ms cubic-bezier(0.4, 0, 0.2, 1)`;
+        el.style.transform = `translate3d(${dx}px, 0, 0)`;
+      });
+      playCardSound('deal');
+      await wait(speedMs(385));
+      if (isCanceled()) return;
+
+      // 2. 月順に並べ替えた札を中央位置に配置してから、再び左右へ広げる
+      myHandEl.innerHTML = '';
+      appendMyHandCardEls(myHandEl, sortedCards);
+      const sortedEls = Array.from(myHandEl.querySelectorAll('.hana-card'));
+      sortedEls.forEach(el => {
+        el.style.transition = 'none';
+        const r = el.getBoundingClientRect();
+        const dx = centerX - (r.left + r.width / 2);
+        el.style.transform = `translate3d(${dx}px, 0, 0)`;
+      });
+      void myHandEl.offsetWidth;
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (isCanceled()) return;
+
+      sortedEls.forEach(el => {
+        el.style.transition = `transform ${speedMs(385)}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+        el.style.transform = 'translate3d(0, 0, 0)';
+      });
+      playCardSound('deal');
+      await wait(speedMs(430));
+    }
+
+    async function animateMonthDeal(guardFn = null) {
+      const myToken = ++dealAnimToken;
+      const isCanceled = () => myToken !== dealAnimToken || (guardFn && !guardFn());
+      document.querySelectorAll('.flying-card').forEach(el => el.remove());
+
+      const deckBoxEl = document.getElementById('deck-box');
+      const deckCountEl = document.getElementById('deck-count');
+      const fieldArea = document.getElementById('field-area');
+      const myHandEl = document.getElementById('my-hand');
+      if (!deckBoxEl || !deckCountEl || !fieldArea || !myHandEl) return true;
+
+      // stateのデータは保持したまま、DOMのみ初期状態へリセットする
+      let deckCount = 48;
+      deckCountEl.textContent = String(deckCount);
+      fieldArea.innerHTML = '';
+      myHandEl.innerHTML = '';
+      [1, 2, 3].forEach(idx => {
+        const box = document.getElementById(`player-box-${idx}`);
+        if (!box) return;
+        const statsEl = box.querySelector('[data-cpu-stats]');
+        if (statsEl) statsEl.textContent = '札0・取0(0)';
+        const handEl = box.querySelector('[data-cpu-hand]');
+        if (handEl) handEl.innerHTML = '';
+      });
+
+      const order = Array.isArray(state.declareOrder) && state.declareOrder.length === 4
+        ? state.declareOrder
+        : [0, 1, 2, 3];
+      const myDealtCards = getMyDealtHandCards();
+      const cpuCounts = [0, 0, 0, 0];
+      const deckBoxRect = deckBoxEl.getBoundingClientRect();
+
+      const updatePlayerAfterDeal = (pIdx, addCount, sliceStart, sliceEnd) => {
+        deckCount -= addCount;
+        deckCountEl.textContent = String(deckCount);
+        if (pIdx === 0) {
+          appendMyHandCardEls(myHandEl, myDealtCards.slice(sliceStart, sliceEnd));
+        } else {
+          cpuCounts[pIdx] += addCount;
+          const box = document.getElementById(`player-box-${pIdx}`);
+          if (!box) return;
+          const statsEl = box.querySelector('[data-cpu-stats]');
+          if (statsEl) statsEl.textContent = `札${cpuCounts[pIdx]}・取0(0)`;
+          const handEl = box.querySelector('[data-cpu-hand]');
+          if (handEl) {
+            handEl.innerHTML = '<div class="cpu-hand-back"></div>'.repeat(cpuCounts[pIdx]);
+          }
+        }
+      };
+
+      const DEAL_BEAT_MS = 95;
+      const dealRoundToPlayers = async (count, sliceStart, sliceEnd) => {
+        for (let i = 0; i < order.length; i++) {
+          if (isCanceled()) return;
+          const pIdx = order[i];
+          await animateDealBundleToPlayer(pIdx, count, deckBoxRect, isCanceled, () => {
+            updatePlayerAfterDeal(pIdx, count, sliceStart, sliceEnd);
+          });
+          if (isCanceled()) return;
+          if (i < order.length - 1) await wait(speedMs(DEAL_BEAT_MS));
+        }
+      };
+
+      const dealFieldCards = async (cards) => {
+        await animateDealFieldBatch(cards, deckBoxRect, isCanceled, () => {
+          deckCount -= 1;
+          deckCountEl.textContent = String(deckCount);
+        });
+      };
+
+      await wait(speedMs(200));
+      if (isCanceled()) { cancelDealAnimation(); return false; }
+
+      // i) 親から反時計回りに手札を3枚ずつ配る
+      await dealRoundToPlayers(3, 0, 3);
+      if (isCanceled()) { cancelDealAnimation(); return false; }
+      await wait(speedMs(DEAL_BEAT_MS));
+      if (isCanceled()) { cancelDealAnimation(); return false; }
+
+      // ii) 場札を3枚出す
+      await dealFieldCards(state.field.slice(0, 3));
+      if (isCanceled()) { cancelDealAnimation(); return false; }
+      await wait(speedMs(DEAL_BEAT_MS));
+      if (isCanceled()) { cancelDealAnimation(); return false; }
+
+      // iii) 親から反時計回りに手札を4枚ずつ配る
+      await dealRoundToPlayers(4, 3, 7);
+      if (isCanceled()) { cancelDealAnimation(); return false; }
+      await wait(speedMs(DEAL_BEAT_MS));
+      if (isCanceled()) { cancelDealAnimation(); return false; }
+
+      // iv) 場札を3枚出す
+      await dealFieldCards(state.field.slice(3, 6));
+      if (isCanceled()) { cancelDealAnimation(); return false; }
+      await wait(speedMs(280));
+      if (isCanceled()) { cancelDealAnimation(); return false; }
+
+      // v) 自分の手札を中央へ集めて月順に整列しながら広げる
+      await animateMyHandGatherAndSort(state.players[0] ? state.players[0].hand : [], isCanceled);
+      if (isCanceled()) { cancelDealAnimation(); return false; }
+      await wait(speedMs(190));
+      if (isCanceled()) { cancelDealAnimation(); return false; }
+
+      return true;
+    }
+
     function captureAndHideMyHandCardRect(cardId) {
       const handCardEl = document.querySelector(`#my-hand [data-hand-card-id="${cardId}"]`);
       if (!handCardEl) return null;
@@ -1995,7 +2335,7 @@
 
     async function handleHumanHandCardTap(card) {
       ensureAudioCtx();
-      if (state.isAnimating) return;
+      if (state.isAnimating || (online.inGame && online.isProcessingState)) return;
       // 2枚マッチ選択中に同じ手札をもう一度タップしたら選択解除
       if (activeFieldChoiceCancel && activeFieldChoiceCardId === card.id) {
         cancelActiveFieldChoice();
@@ -2579,7 +2919,7 @@
         const orderedHand = getTeyakuDisplayOrder(p);
         const isTanIchi = (state.phase === 'reveal' || state.phase === 'play' || state.phase === 'chooseDeckTarget') && p.teyaku.some(t => t.name === 'タン一');
         const handHtml = !p.folded && p.hand.length > 0
-          ? `<div class="flex items-center gap-[2px] flex-wrap">${orderedHand.map(c => {
+          ? `<div data-cpu-hand class="flex items-center gap-[2px] flex-wrap">${orderedHand.map(c => {
               const isRev = p.revealedIds && p.revealedIds.has(c.id);
               return isRev
                 ? `<div class="cpu-hand-card" style="${cardPosStyle(c)}"></div>`
@@ -2603,7 +2943,7 @@
             <span class="text-[11px] font-bold truncate">${roleBadge}${p.name}</span>
             <span class="text-[10px] font-extrabold text-amber-300">${formatAbsMon(p.mon)}</span>
           </div>
-          <div class="text-[9px] text-emerald-200/90">札${p.hand.length}・取${p.captured.length}(${cardPoints(p.captured)})</div>
+          <div data-cpu-stats class="text-[9px] text-emerald-200/90">札${p.hand.length}・取${p.captured.length}(${cardPoints(p.captured)})</div>
           ${teyakuBadge}
           ${chonBadge}
           ${handHtml}
@@ -2890,11 +3230,6 @@
     function showTitleModal() {
       const modal = document.getElementById('modal-content');
       const hasSave = hasSavedGame();
-      const levelButtonsHtml = ['weak', 'normal', 'strong'].map(lv => {
-        const active = cpuLevel === lv;
-        const activeCls = CPU_LEVEL_ACTIVE_CLASSES[lv];
-        return `<button onclick="setCpuLevel('${lv}')" class="flex-1 py-1.5 rounded-lg text-xs font-bold border transition ${active ? activeCls : 'bg-black/35 text-amber-100/80 border-white/15 hover:border-amber-300/50'}">${CPU_LEVEL_LABELS[lv]}</button>`;
-      }).join('');
       const buttonsHtml = hasSave
         ? `<button onclick="resumeFromTitle()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-white font-extrabold text-base shadow-lg active:scale-[0.98] transition">
             続きから再開する
@@ -2910,22 +3245,83 @@
           </button>`;
 
       modal.innerHTML = `
-        <div class="text-center py-6 space-y-5">
+        <div class="relative text-center py-6 space-y-5">
+          <button onclick="openSettingsModal('title')" title="設定" aria-label="設定" class="absolute top-0 right-0 w-8 h-8 flex items-center justify-center rounded-lg bg-stone-800/85 hover:bg-stone-700 border border-amber-200/35 text-base leading-none text-amber-100 shadow">⚙</button>
           <div>
             <h1 class="text-6xl font-black text-amber-300 tracking-widest" style="font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;">八八</h1>
             <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">Ver 2.2</p>
             <p class="text-[10px] text-amber-200/80 mt-1">監修：花札を広める会</p>
           </div>
-          <div class="bg-black/25 border border-amber-200/20 rounded-xl p-2.5">
-            <div class="text-[10px] font-bold text-amber-200/90 mb-1.5">COMの強さ</div>
-            <div class="flex items-center gap-1.5">${levelButtonsHtml}</div>
-          </div>
-          <div class="space-y-2.5">
+          <div class="space-y-2.5 pt-2">
             ${buttonsHtml}
           </div>
         </div>
       `;
-      document.getElementById('modal-overlay').classList.remove('hidden');
+      const overlay = document.getElementById('modal-overlay');
+      overlay.onclick = null;
+      overlay.classList.remove('hidden');
+    }
+
+    function openSettingsModal(returnTarget = 'game') {
+      const isFirstSetup = returnTarget === 'startSolo';
+      if (!isFirstSetup) markSettingsSeen();
+      const modal = document.getElementById('modal-content');
+      const overlay = document.getElementById('modal-overlay');
+      const curIdx = getAnimSpeedIndex(animSpeed);
+      const levelButtonsHtml = ['weak', 'normal', 'strong'].map(lv => {
+        const active = cpuLevel === lv;
+        const activeCls = CPU_LEVEL_ACTIVE_CLASSES[lv];
+        return `<button onclick="setCpuLevel('${lv}', '${returnTarget}')" class="flex-1 py-2 rounded-lg text-xs font-bold border transition ${active ? activeCls : 'bg-black/35 text-amber-100/80 border-white/15 hover:border-amber-300/50'}">${CPU_LEVEL_LABELS[lv]}</button>`;
+      }).join('');
+      const showNonHostNote = (returnTarget === 'waiting' || (returnTarget === 'game' && online.inGame)) && !online.isHost;
+      const soundOnCls = !isMuted
+        ? 'bg-emerald-500 text-white border-emerald-300 shadow'
+        : 'bg-black/35 text-amber-100/80 border-white/15 hover:border-amber-300/50';
+      const soundOffCls = isMuted
+        ? 'bg-rose-500 text-white border-rose-300 shadow'
+        : 'bg-black/35 text-amber-100/80 border-white/15 hover:border-amber-300/50';
+      const closeBtnHtml = returnTarget === 'startSolo'
+        ? `<button onclick="markSettingsSeen(); startFromTitle(true);" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm">この設定で対局開始</button>`
+        : returnTarget === 'title'
+          ? `<button onclick="showTitleModal()" class="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm">タイトルへ戻る</button>`
+          : returnTarget === 'waiting'
+            ? `<button onclick="returnToWaitingRoomFromSettings()" class="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm">待機部屋へ戻る</button>`
+            : `<button onclick="closeModal()" class="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm">閉じる</button>`;
+
+      modal.innerHTML = `
+        <h2 class="text-base font-extrabold text-amber-300 text-center mb-2">⚙ 設定</h2>
+        ${isFirstSetup ? `<p class="text-[11px] text-center text-emerald-200 font-bold mb-3">初回設定：COMの強さ・速度・サウンドを選んで開始してください（あとから⚙で変更できます）</p>` : ''}
+        <div class="space-y-3 text-xs">
+          <div class="bg-black/25 border border-amber-200/20 rounded-xl p-3 space-y-2">
+            <div class="font-bold text-amber-100">COMの強さ</div>
+            <div class="flex items-center gap-1.5">${levelButtonsHtml}</div>
+            ${showNonHostNote ? `<p class="text-[10px] text-amber-200/80">※対人戦のCOMの強さはホストの設定が適用されます</p>` : ''}
+          </div>
+          <div class="bg-black/25 border border-amber-200/20 rounded-xl p-3 space-y-2">
+            <div class="font-bold text-amber-100">アニメーション速度</div>
+            <input id="setting-anim-speed" type="range" min="0" max="6" step="1" value="${curIdx}"
+              oninput="setAnimSpeedByIndex(Number(this.value))"
+              class="w-full accent-amber-400 cursor-pointer" />
+            <div class="grid grid-cols-3 text-[10px] text-amber-100/80">
+              <span class="text-left">おそい</span>
+              <span class="text-center font-bold text-amber-200">ふつう</span>
+              <span class="text-right">はやい</span>
+            </div>
+          </div>
+          <div class="bg-black/25 border border-amber-200/20 rounded-xl p-3 space-y-2">
+            <div class="font-bold text-amber-100">サウンド</div>
+            <div class="flex items-center gap-2">
+              <button onclick="setSoundEnabled(true, '${returnTarget}')" class="flex-1 py-2 rounded-lg text-xs font-bold border transition ${soundOnCls}">🔊 オン</button>
+              <button data-no-click-sound="1" onclick="setSoundEnabled(false, '${returnTarget}')" class="flex-1 py-2 rounded-lg text-xs font-bold border transition ${soundOffCls}">🔇 オフ</button>
+            </div>
+          </div>
+          ${closeBtnHtml}
+        </div>
+      `;
+      overlay.onclick = returnTarget === 'game'
+        ? (e) => { if (e.target === overlay) closeModal(); }
+        : null;
+      overlay.classList.remove('hidden');
     }
 
     function resetSaveAndShowTitle() {
@@ -2934,8 +3330,13 @@
       showTitleModal();
     }
 
-    function startFromTitle() {
+    function startFromTitle(skipFirstCheck = false) {
       ensureAudioCtx();
+      if (!skipFirstCheck && isFirstPlaySetupNeeded()) {
+        openSettingsModal('startSolo');
+        return;
+      }
+      markSettingsSeen();
       clearAllSavedData();
       online.inGame = false;
       state.yearNum = 1;
@@ -2958,7 +3359,9 @@
     }
 
     async function returnToTitle() {
+      cancelDealAnimation();
       cancelActiveFieldChoice();
+      stopOnlineTabLock();
       clearTimeout(online.cpuTimer);
       state.isAnimating = false;
       state.phase = 'init';
@@ -2978,7 +3381,7 @@
               online.roomRef.child('actions').off('child_added', online.actionsListener);
               online.actionsListener = null;
             }
-            await online.roomRef.child(`members/${online.clientId}`).remove();
+            await removeMyMemberIfOwned(online.roomRef);
           }
         } catch (err) {
           console.warn('退室エラー:', err);
@@ -2989,7 +3392,7 @@
         online.lastAnimatedEventId = 0;
         online.skipNextEventAnim = false;
         online.isProcessingState = false;
-        online.queuedGameState = null;
+        online.stateQueue = [];
         online.lastSoundRoundKey = '';
         online.lastDealSoundKey = '';
       }
@@ -3023,8 +3426,26 @@
       console.warn('Firebase初期化エラー:', err);
     }
 
+    const TAB_ID_KEY = 'hanafuda88_tab_id_v1';
+    const ACTIVE_TAB_LOCK_KEY = 'hanafuda88_active_tab_v1';
+    const ACTIVE_TAB_TTL_MS = 6000;
+
+    function getOrCreateTabId() {
+      try {
+        const existing = sessionStorage.getItem(TAB_ID_KEY);
+        if (existing) return existing;
+        const created = 't_' + Math.random().toString(36).slice(2, 10);
+        sessionStorage.setItem(TAB_ID_KEY, created);
+        return created;
+      } catch {
+        return 't_' + Math.random().toString(36).slice(2, 10);
+      }
+    }
+
     const online = {
       clientId: localStorage.getItem('hanafuda88_client_id') || ('p_' + Math.random().toString(36).slice(2, 10)),
+      tabId: getOrCreateTabId(),
+      tabLockTimer: null,
       playerName: localStorage.getItem('hanafuda88_player_name') || '',
       roomId: '',
       roomRef: null,
@@ -3040,17 +3461,168 @@
       lastAnimatedEventId: 0,
       skipNextEventAnim: false,
       isProcessingState: false,
-      queuedGameState: null,
+      stateQueue: [],
       lastSoundRoundKey: '',
       lastDealSoundKey: '',
     };
     localStorage.setItem('hanafuda88_client_id', online.clientId);
 
+    const onlineTabChannel = (() => {
+      try {
+        return typeof BroadcastChannel === 'function'
+          ? new BroadcastChannel('hanafuda88_tab_lock_v1')
+          : null;
+      } catch {
+        return null;
+      }
+    })();
+
+    if (onlineTabChannel) {
+      onlineTabChannel.addEventListener('message', (e) => {
+        const msg = e.data;
+        if (msg && msg.type === 'ping' && msg.tabId !== online.tabId && online.roomRef && online.roomId) {
+          try {
+            onlineTabChannel.postMessage({ type: 'pong', tabId: online.tabId, roomId: online.roomId });
+          } catch {}
+        }
+      });
+    }
+
+    function readActiveOnlineTabLock() {
+      try {
+        const raw = localStorage.getItem(ACTIVE_TAB_LOCK_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        if (!data || !data.tabId || !data.ts) return null;
+        if (Date.now() - data.ts >= ACTIVE_TAB_TTL_MS) return null;
+        return data;
+      } catch {
+        return null;
+      }
+    }
+
+    function writeActiveOnlineTabLock(roomId) {
+      if (!roomId) return;
+      try {
+        localStorage.setItem(ACTIVE_TAB_LOCK_KEY, JSON.stringify({
+          tabId: online.tabId,
+          roomId,
+          ts: Date.now(),
+        }));
+      } catch {}
+    }
+
+    function startOnlineTabLock(roomId) {
+      stopOnlineTabLock();
+      writeActiveOnlineTabLock(roomId);
+      online.tabLockTimer = setInterval(() => {
+        if (online.roomRef && online.roomId) {
+          writeActiveOnlineTabLock(online.roomId);
+        } else {
+          stopOnlineTabLock();
+        }
+      }, 2000);
+    }
+
+    function stopOnlineTabLock() {
+      if (online.tabLockTimer) {
+        clearInterval(online.tabLockTimer);
+        online.tabLockTimer = null;
+      }
+      try {
+        const raw = localStorage.getItem(ACTIVE_TAB_LOCK_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (data && data.tabId === online.tabId) {
+          localStorage.removeItem(ACTIVE_TAB_LOCK_KEY);
+        }
+      } catch {}
+    }
+
+    function checkOtherActiveOnlineTab() {
+      const lock = readActiveOnlineTabLock();
+      if (lock && lock.tabId !== online.tabId) {
+        return Promise.resolve({ active: true, roomId: lock.roomId || '' });
+      }
+      if (!onlineTabChannel) {
+        return Promise.resolve({ active: false, roomId: '' });
+      }
+      return new Promise(resolve => {
+        let settled = false;
+        const finish = (result) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          onlineTabChannel.removeEventListener('message', onMsg);
+          resolve(result);
+        };
+        const onMsg = (e) => {
+          const msg = e.data;
+          if (msg && msg.type === 'pong' && msg.tabId !== online.tabId) {
+            finish({ active: true, roomId: msg.roomId || '' });
+          }
+        };
+        const timer = setTimeout(() => finish({ active: false, roomId: '' }), 180);
+        onlineTabChannel.addEventListener('message', onMsg);
+        try {
+          onlineTabChannel.postMessage({ type: 'ping', tabId: online.tabId });
+        } catch {
+          finish({ active: false, roomId: '' });
+        }
+      });
+    }
+
+    async function removeMyMemberIfOwned(roomRef) {
+      if (!roomRef) return;
+      const myMemberRef = roomRef.child(`members/${online.clientId}`);
+      const snap = await myMemberRef.once('value');
+      const val = snap.val();
+      if (!val || !val.tabId || val.tabId === online.tabId) {
+        await myMemberRef.remove();
+      }
+    }
+
+    function handleOnlineTabDisplaced() {
+      cancelDealAnimation();
+      cancelActiveFieldChoice();
+      stopOnlineTabLock();
+      clearTimeout(online.cpuTimer);
+      hideCutinOverlays();
+      if (online.roomRef) {
+        if (online.membersListener) {
+          online.roomRef.child('members').off('value', online.membersListener);
+          online.membersListener = null;
+        }
+        if (online.gameStateListener) {
+          online.roomRef.child('gameState').off('value', online.gameStateListener);
+          online.gameStateListener = null;
+        }
+        if (online.actionsListener) {
+          online.roomRef.child('actions').off('child_added', online.actionsListener);
+          online.actionsListener = null;
+        }
+      }
+      online.roomRef = null;
+      online.inGame = false;
+      online.latestGameState = null;
+      online.lastAnimatedEventId = 0;
+      online.skipNextEventAnim = false;
+      online.isProcessingState = false;
+      online.stateQueue = [];
+      online.lastSoundRoundKey = '';
+      online.lastDealSoundKey = '';
+      document.getElementById('action-area').classList.add('hidden');
+      hideCardChoicePreview();
+      openOnlineLobbyModal('別のタブで同じアカウントが入室したため、このタブの接続を終了しました。');
+    }
+
+    window.addEventListener('pagehide', () => stopOnlineTabLock());
+
     function openOnlineLobbyModal(errorMsg = '') {
       const modal = document.getElementById('modal-content');
       const savedName = online.playerName || 'プレイヤー';
       modal.innerHTML = `
-        <h2 class="text-base font-extrabold text-amber-300 text-center mb-2">対人戦 ロビー（β）</h2>
+        <h2 class="text-base font-extrabold text-amber-300 text-center mb-2">対人戦 ロビー</h2>
         <div class="space-y-3 text-xs">
           <div>
             <label class="block text-amber-100/85 font-bold mb-1">あなたの名前</label>
@@ -3097,12 +3669,19 @@
         return;
       }
 
+      const otherTab = await checkOtherActiveOnlineTab();
+      if (otherTab.active) {
+        const roomLabel = otherTab.roomId ? `（${otherTab.roomId}）` : '';
+        showErr(`すでに別のタブで部屋${roomLabel}に入室中のため入室できません。元のタブをご利用ください。`);
+        return;
+      }
+
       online.playerName = name;
       online.roomId = roomId;
       online.lastAnimatedEventId = 0;
       online.skipNextEventAnim = true;
       online.isProcessingState = false;
-      online.queuedGameState = null;
+      online.stateQueue = [];
       online.lastSoundRoundKey = '';
       online.lastDealSoundKey = '';
       localStorage.setItem('hanafuda88_player_name', name);
@@ -3148,9 +3727,12 @@
         await myMemberRef.set({
           name,
           ready: false,
+          tabId: online.tabId,
+          cpuLevel,
           joinedAt: firebase.database.ServerValue.TIMESTAMP,
         });
         myMemberRef.onDisconnect().remove();
+        startOnlineTabLock(roomId);
         saveLastMode('online', roomId);
 
         renderWaitingRoomModal();
@@ -3159,13 +3741,25 @@
         if (online.membersListener) membersRef.off('value', online.membersListener);
         online.membersListener = (snap) => {
           const val = snap.val() || {};
+          const myEntry = val[online.clientId];
+          // 同時入室等で別タブに上書きされた場合は無限の再登録合戦を行わずこのタブのみ切断する
+          if (myEntry && myEntry.tabId && myEntry.tabId !== online.tabId) {
+            handleOnlineTabDisplaced();
+            return;
+          }
           // 対局中に一時的な切断等で members から自分が消えていたら即座に再登録する
-          if (online.inGame && online.roomRef && !val[online.clientId]) {
+          if (online.inGame && online.roomRef && !myEntry) {
             ensureOnlineMemberPresence();
             return;
           }
           const list = Object.entries(val)
-            .map(([id, m]) => ({ id, name: m.name || '名無し', ready: !!m.ready, joinedAt: m.joinedAt || 0 }))
+            .map(([id, m]) => ({
+              id,
+              name: m.name || '名無し',
+              ready: !!m.ready,
+              cpuLevel: (m.cpuLevel === 'weak' || m.cpuLevel === 'normal' || m.cpuLevel === 'strong') ? m.cpuLevel : 'normal',
+              joinedAt: m.joinedAt || 0,
+            }))
             .sort((a, b) => a.joinedAt - b.joinedAt);
           const wasHost = online.isHost;
           online.membersList = list;
@@ -3210,12 +3804,21 @@
       if (!online.roomRef || !online.inGame) return;
       try {
         const myMemberRef = online.roomRef.child(`members/${online.clientId}`);
+        const snap = await myMemberRef.once('value');
+        const cur = snap.val();
+        if (cur && cur.tabId && cur.tabId !== online.tabId) {
+          handleOnlineTabDisplaced();
+          return;
+        }
         await myMemberRef.set({
           name: online.playerName || 'プレイヤー',
           ready: true,
+          tabId: online.tabId,
+          cpuLevel,
           joinedAt: firebase.database.ServerValue.TIMESTAMP,
         });
         myMemberRef.onDisconnect().remove();
+        writeActiveOnlineTabLock(online.roomId);
       } catch (err) {
         console.warn('再接続エラー:', err);
       }
@@ -3223,8 +3826,11 @@
 
     // タブ復帰・ネットワーク復帰時にメンバー登録が消えていたら自動で戻す
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && online.inGame && online.roomRef) {
-        ensureOnlineMemberPresence();
+      if (document.visibilityState === 'visible' && online.roomRef && online.roomId) {
+        writeActiveOnlineTabLock(online.roomId);
+        if (online.inGame) {
+          ensureOnlineMemberPresence();
+        }
       }
     });
     window.addEventListener('online', () => {
@@ -3243,10 +3849,21 @@
       }
     }
 
+    function returnToWaitingRoomFromSettings() {
+      renderWaitingRoomModal();
+      if (Array.isArray(online.membersList) && online.membersList.length > 0) {
+        updateWaitingRoomList(online.membersList);
+      }
+    }
+
     function renderWaitingRoomModal() {
       const modal = document.getElementById('modal-content');
+      const overlay = document.getElementById('modal-overlay');
       modal.innerHTML = `
-        <h2 class="text-base font-extrabold text-amber-300 text-center mb-1">待機部屋：${online.roomId}</h2>
+        <div class="relative">
+          <button onclick="openSettingsModal('waiting')" title="設定" aria-label="設定" class="absolute top-0 right-0 w-8 h-8 flex items-center justify-center rounded-lg bg-stone-800/85 hover:bg-stone-700 border border-amber-200/35 text-base leading-none text-amber-100 shadow">⚙</button>
+          <h2 class="text-base font-extrabold text-amber-300 text-center mb-1">待機部屋：${online.roomId}</h2>
+        </div>
         <p class="text-[11px] text-center text-emerald-200 font-bold mb-3">同じ部屋番号で入ったメンバーが表示されます</p>
         <div id="waiting-members" class="bg-black/30 border border-amber-200/20 rounded-xl p-2.5 space-y-1.5 mb-3 min-h-[110px]">
           <p class="text-xs text-center text-amber-100/70 py-4">接続中...</p>
@@ -3256,13 +3873,24 @@
           部屋を出る
         </button>
       `;
-      document.getElementById('modal-overlay').classList.remove('hidden');
+      overlay.onclick = null;
+      overlay.classList.remove('hidden');
     }
 
     function updateWaitingRoomList(list) {
       const listEl = document.getElementById('waiting-members');
       if (!listEl) return;
-      listEl.innerHTML = list.map((m, i) => `
+      const roomCpuLevel = (list[0] && list[0].cpuLevel) || cpuLevel;
+      const cpuNames = getCpuNamesByLevel(roomCpuLevel);
+      const cpuLabel = CPU_LEVEL_LABELS[roomCpuLevel] || 'ふつう';
+      const cpuBadgeCls = roomCpuLevel === 'weak'
+        ? 'bg-sky-500/30 text-sky-200 border border-sky-400/50'
+        : roomCpuLevel === 'strong'
+          ? 'bg-rose-500/30 text-rose-200 border border-rose-400/50'
+          : 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/50';
+      const cpuCount = Math.max(0, 4 - list.length);
+
+      const humanRowsHtml = list.map((m, i) => `
         <div class="flex items-center justify-between px-2 py-1.5 rounded-lg bg-black/30 border ${m.ready ? 'border-emerald-400/60' : 'border-white/10'}">
           <span class="text-xs font-bold text-amber-50">
             ${i === 0 ? '<span class="px-1 rounded bg-amber-400 text-stone-950 text-[9px] mr-1">ホスト</span>' : ''}
@@ -3274,14 +3902,26 @@
         </div>
       `).join('');
 
+      const cpuRowsHtml = Array.from({ length: cpuCount }, (_, i) => `
+        <div class="flex items-center justify-between px-2 py-1.5 rounded-lg bg-indigo-950/60 border border-indigo-300/35">
+          <span class="text-xs font-bold text-indigo-100">
+            <span class="px-1 rounded bg-indigo-400/80 text-stone-950 text-[9px] mr-1">COM</span>${cpuNames[i] || `CPU${i + 1}`}
+          </span>
+          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${cpuBadgeCls}">
+            ${cpuLabel}
+          </span>
+        </div>
+      `).join('');
+
+      listEl.innerHTML = humanRowsHtml + cpuRowsHtml;
+
       const hostArea = document.getElementById('waiting-host-area');
       if (hostArea) {
         const me = list.find(m => m.id === online.clientId);
         const myReady = !!(me && me.ready);
         const readyCount = list.filter(m => m.ready).length;
-        const cpuCount = Math.max(0, 4 - list.length);
         const subText = cpuCount > 0
-          ? `準備完了 ${readyCount}/${list.length}人（残り${cpuCount}枠はCPU）`
+          ? `準備完了 ${readyCount}/${list.length}人（残り${cpuCount}枠はCOM：${cpuLabel}）`
           : `準備完了 ${readyCount}/4人`;
 
         hostArea.innerHTML = `
@@ -3385,6 +4025,7 @@
       if (Array.isArray(next.players)) {
         next.players.forEach(p => {
           p.hand = Array.isArray(p.hand) ? p.hand : [];
+          p.dealtOrderIds = Array.isArray(p.dealtOrderIds) ? p.dealtOrderIds : [];
           p.captured = Array.isArray(p.captured) ? p.captured : [];
           p.teyaku = Array.isArray(p.teyaku) ? p.teyaku : [];
           p.teyakuCandidates = Array.isArray(p.teyakuCandidates) ? p.teyakuCandidates : [];
@@ -3486,7 +4127,7 @@
         flushPendingCapturesToPlayer(next, pIdx);
         const steps = [{ source: 'deck', card: drawnCard, targetCard: deckRes.targetCard, matchedIds: deckRes.matchedIds, captured: deckRes.captured }];
         next.lastEvent = {
-          id: Date.now(),
+          id: nextOnlineEventId(next),
           playerIdx: pIdx,
           steps,
           extraCaptured: handCaptured,
@@ -3637,7 +4278,7 @@
             matchIds: deckMatches.map(m => m.id),
           };
           gs.lastEvent = {
-            id: Date.now(),
+            id: nextOnlineEventId(gs),
             playerIdx: pIdx,
             holdPending: true,
             steps,
@@ -3654,14 +4295,14 @@
       }
 
       flushPendingCapturesToPlayer(gs, pIdx);
-      gs.lastEvent = { id: Date.now(), playerIdx: pIdx, steps };
+      gs.lastEvent = { id: nextOnlineEventId(gs), playerIdx: pIdx, steps };
       hostFinalizeTurnAfterDeck(gs, pIdx);
     }
 
     function hostFinalizeTurnAfterDeck(gs, pIdx) {
       const p = gs.players[pIdx];
       if (!gs.lastEvent) {
-        gs.lastEvent = { id: Date.now(), playerIdx: pIdx, steps: [] };
+        gs.lastEvent = { id: nextOnlineEventId(gs), playerIdx: pIdx, steps: [] };
       }
 
       const brokenSet = new Set(Array.isArray(gs.brokenShown) ? gs.brokenShown : []);
@@ -3704,7 +4345,7 @@
       // 出来役成立時はクライアント側でカットインを再生できるよう lastEvent に載せる
       if (winnerIdx >= 0 && dekiList.length > 0) {
         if (!gs.lastEvent) {
-          gs.lastEvent = { id: Date.now(), playerIdx: winnerIdx, steps: [] };
+          gs.lastEvent = { id: nextOnlineEventId(gs), playerIdx: winnerIdx, steps: [] };
         }
         const winP = gs.players[winnerIdx];
         gs.lastEvent.dekiCutin = {
@@ -3755,22 +4396,50 @@
       }
     }
 
+    function nextOnlineEventId(gs) {
+      const prev = (gs && gs.lastEvent && gs.lastEvent.id) ? gs.lastEvent.id : 0;
+      return Math.max(Date.now(), prev + 1);
+    }
+
     async function applyOnlineGameState(gs) {
-      if (!online.roomRef) return;
-      // ホストのアクション判定用に常に最新状態を参照できるようにしておく
-      online.latestGameState = gs;
-      if (online.isProcessingState) {
-        online.queuedGameState = gs;
-        return;
+      if (!online.roomRef || !gs) return;
+      // 常に updatedAt が新しいものだけ latestGameState に保持（古い処理中スナップショットによる逆行を防止）
+      if (!online.latestGameState || (gs.updatedAt || 0) >= (online.latestGameState.updatedAt || 0)) {
+        online.latestGameState = gs;
       }
+
+      // 冗長な更新（lastEvent.id が同じ確認待ち更新など）が連続したら末尾を圧縮
+      const q = online.stateQueue;
+      const lastQueued = q.length > 0 ? q[q.length - 1] : null;
+      const sameEvent = (a, b) => {
+        const idA = a && a.lastEvent ? (a.lastEvent.id || 0) : 0;
+        const idB = b && b.lastEvent ? (b.lastEvent.id || 0) : 0;
+        return a && b && a.yearNum === b.yearNum && a.monthNum === b.monthNum && idA === idB;
+      };
+      if (lastQueued && sameEvent(lastQueued, gs)) {
+        q[q.length - 1] = gs;
+      } else {
+        q.push(gs);
+      }
+
+      if (online.isProcessingState) return;
       online.isProcessingState = true;
       try {
-        let current = gs;
-        while (current) {
-          online.queuedGameState = null;
+        while (online.stateQueue.length > 0 && online.roomRef) {
+          // キュー末尾が別月（年・月が変化）に進んでいる場合は、古い月の未処理イベントをスキップして最新月へ追従
+          const tail = online.stateQueue[online.stateQueue.length - 1];
+          const head = online.stateQueue[0];
+          if (tail && head && (tail.yearNum !== head.yearNum || tail.monthNum !== head.monthNum)) {
+            const firstNewMonthIdx = online.stateQueue.findIndex(
+              item => item.yearNum === tail.yearNum && item.monthNum === tail.monthNum
+            );
+            if (firstNewMonthIdx > 0) {
+              online.stateQueue.splice(0, firstNewMonthIdx);
+            }
+          }
+          const current = online.stateQueue.shift();
           await applyOnlineGameStateCore(current);
           if (!online.roomRef) break;
-          current = online.queuedGameState;
         }
       } finally {
         online.isProcessingState = false;
@@ -3780,10 +4449,10 @@
     async function applyOnlineGameStateCore(gs) {
       if (!online.roomRef) return;
       online.inGame = true;
-      online.latestGameState = gs;
       const mySeat = gs.players.findIndex(p => p.clientId === online.clientId);
       online.mySeatIdx = mySeat >= 0 ? mySeat : 0;
 
+      const isSameMonth = state.yearNum === (gs.yearNum || 1) && state.monthNum === (gs.monthNum || 1);
       let eventForCutins = null;
       // 再入室直後は古いアニメーション・カットインを再生せず即座に最新盤面を表示
       if (online.skipNextEventAnim) {
@@ -3793,9 +4462,16 @@
         }
       } else if (gs.lastEvent && gs.lastEvent.id && gs.lastEvent.id !== online.lastAnimatedEventId) {
         online.lastAnimatedEventId = gs.lastEvent.id;
-        await playOnlineEventAnimation(gs.lastEvent);
-        if (!online.inGame || !online.roomRef) return;
-        eventForCutins = gs.lastEvent;
+        if (isSameMonth) {
+          state.isAnimating = true;
+          try {
+            await playOnlineEventAnimation(gs.lastEvent);
+          } finally {
+            state.isAnimating = false;
+          }
+          if (!online.inGame || !online.roomRef) return;
+          eventForCutins = gs.lastEvent;
+        }
       }
 
       const rot = (idx) => (idx - online.mySeatIdx + 4) % 4;
@@ -3821,6 +4497,7 @@
         rotatedPlayers.push({
           ...p,
           hand: Array.isArray(p.hand) ? p.hand : [],
+          dealtOrderIds: Array.isArray(p.dealtOrderIds) ? p.dealtOrderIds : [],
           captured: Array.isArray(p.captured) ? p.captured : [],
           teyaku: Array.isArray(p.teyaku) ? p.teyaku : [],
           teyakuCandidates: Array.isArray(p.teyakuCandidates) ? p.teyakuCandidates : [],
@@ -3837,13 +4514,22 @@
       renderAll();
       setLog(gs.lastLog || `${state.monthNum}月：対局中`);
 
-      // 新しい月が始まったときに配札音（4連音）を1回だけ鳴らす
+      // 新しい月が始まったときに実物準拠の配札アニメーションを1回だけ再生する
       const dealKey = `${state.yearNum}-${state.monthNum}`;
-      if ((gs.phase === 'chooseTeyaku' || gs.phase === 'declare') && online.lastDealSoundKey !== dealKey) {
+      const isFreshMonthDeal = (gs.phase === 'chooseTeyaku' || (gs.phase === 'declare' && (gs.declareStep || 0) === 0))
+        && !gs.lastEvent
+        && online.lastDealSoundKey !== dealKey;
+      if (isFreshMonthDeal) {
         online.lastDealSoundKey = dealKey;
-        for (let i = 0; i < 4; i++) {
-          setTimeout(() => playCardSound('deal'), i * 70);
+        let dealOk = false;
+        state.isAnimating = true;
+        try {
+          dealOk = await animateMonthDeal(() => online.inGame && !!online.roomRef);
+        } finally {
+          state.isAnimating = false;
         }
+        if (!dealOk || !online.inGame || !online.roomRef) return;
+        renderAll();
       }
 
       // 盤面更新の直後にカットインを再生（出来役 → 割れ → チョン）
@@ -3869,7 +4555,7 @@
       }
 
       // カットイン再生中に新しい状態がすでにキューへ積まれていたら、古いモーダルやCPUタイマーを出さずに次ループへ譲る
-      if (online.queuedGameState) return;
+      if (online.stateQueue.length > 0) return;
 
       // フェーズごとの表示制御
       if (gs.phase === 'chooseTeyaku') {
@@ -4020,6 +4706,8 @@
     }
 
     async function leaveOnlineRoom() {
+      cancelDealAnimation();
+      stopOnlineTabLock();
       clearTimeout(online.cpuTimer);
       hideCutinOverlays();
       try {
@@ -4036,7 +4724,7 @@
             online.roomRef.child('actions').off('child_added', online.actionsListener);
             online.actionsListener = null;
           }
-          await online.roomRef.child(`members/${online.clientId}`).remove();
+          await removeMyMemberIfOwned(online.roomRef);
         }
       } catch (err) {
         console.warn('退室エラー:', err);
@@ -4052,7 +4740,7 @@
       online.lastAnimatedEventId = 0;
       online.skipNextEventAnim = false;
       online.isProcessingState = false;
-      online.queuedGameState = null;
+      online.stateQueue = [];
       online.lastSoundRoundKey = '';
       online.lastDealSoundKey = '';
       openOnlineLobbyModal();
