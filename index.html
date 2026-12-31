@@ -955,17 +955,24 @@
     // 3. ゲーム状態管理
     // =========================================================================
     const CPU_LEVEL_KEY = 'hanafuda88_cpu_level_v1';
-    const CPU_LEVEL_LABELS = { weak: 'よわい', normal: 'ふつう', strong: 'つよい' };
+    const CPU_LEVELS = ['weak', 'normal', 'strong', 'super'];
+    const CPU_LEVEL_LABELS = { weak: 'よわい', normal: 'ふつう', strong: 'つよい', super: 'めちゃつよ' };
     const CPU_NAMES_BY_LEVEL = {
       weak: ['太郎', '次郎', '花子'],
       normal: ['健太', '美咲', '大輔'],
       strong: ['源五郎', 'お凛', '鉄蔵'],
+      super: ['修羅', '紫苑', '雷電'],
     };
     const CPU_LEVEL_ACTIVE_CLASSES = {
       weak: 'bg-sky-500 text-white border-sky-300 shadow',
       normal: 'bg-emerald-500 text-white border-emerald-300 shadow',
       strong: 'bg-rose-500 text-white border-rose-300 shadow',
+      super: 'bg-purple-600 text-white border-purple-300 shadow',
     };
+
+    function isValidCpuLevel(level) {
+      return CPU_LEVELS.includes(level);
+    }
 
     function getCpuNamesByLevel(level = cpuLevel) {
       return CPU_NAMES_BY_LEVEL[level] || CPU_NAMES_BY_LEVEL.normal;
@@ -974,14 +981,14 @@
     let cpuLevel = (() => {
       try {
         const v = localStorage.getItem(CPU_LEVEL_KEY);
-        return (v === 'weak' || v === 'normal' || v === 'strong') ? v : 'normal';
+        return isValidCpuLevel(v) ? v : 'normal';
       } catch {
         return 'normal';
       }
     })();
 
     function setCpuLevel(level, returnTarget = null) {
-      if (level !== 'weak' && level !== 'normal' && level !== 'strong') return;
+      if (!isValidCpuLevel(level)) return;
       cpuLevel = level;
       try {
         localStorage.setItem(CPU_LEVEL_KEY, level);
@@ -1520,10 +1527,10 @@
       const rawCols = Array.isArray(container.fieldRowCols) && container.fieldRowCols.length === 2
         ? container.fieldRowCols
         : inferred;
-      container.fieldRowCols = [
-        Math.max(Number(rawCols[0]) || 0, inferred[0]),
-        Math.max(Number(rawCols[1]) || 0, inferred[1]),
-      ];
+      container.fieldRowCols = [0, 1].map(r => {
+        if (inferred[r] === 0) return (Number(rawCols[r]) || 0) > 0 ? Number(rawCols[r]) : 3;
+        return Math.max(Number(rawCols[r]) || 0, inferred[r]);
+      });
       return container.fieldRowCols;
     }
 
@@ -1546,6 +1553,11 @@
 
       // 未回収の実札が少ない段（同数なら上段）を選ぶ
       const row = realCount[0] <= realCount[1] ? 0 : 1;
+      // 札も仮ペアも0枚の段は列幅3にリセットし、次の新規札を真ん中（col=1）に配置する
+      if (occupied[row].size === 0) {
+        nextRowCols[row] = 3;
+        return { row, col: 1, nextRowCols };
+      }
       let col = -1;
       for (let i = 0; i < nextRowCols[row]; i++) {
         if (!occupied[row].has(i)) {
@@ -1581,20 +1593,27 @@
       if (!container) return;
       const rowCols = ensureFieldLayout(container);
       const realCount = [0, 0];
+      const totalCount = [0, 0];
       container.field.forEach(c => {
-        if (c && !c.pendingPair) realCount[c.fieldRow] += 1;
+        if (!c) return;
+        totalCount[c.fieldRow] += 1;
+        if (!c.pendingPair) realCount[c.fieldRow] += 1;
       });
+      // 上段・下段いずれかが0枚になったら、その段の列幅を3にリセットする
+      for (let r = 0; r < 2; r++) {
+        if (totalCount[r] === 0) rowCols[r] = 3;
+      }
       const bothFit = realCount[0] <= 4 && realCount[1] <= 4;
       const maxCols = Math.max(rowCols[0] || 0, rowCols[1] || 0, 1);
-      if (!bothFit || !getFieldCardMetrics(maxCols, availWOverride).isShrunk) return;
-
-      for (let r = 0; r < 2; r++) {
-        if (getFieldCardMetrics(rowCols[r], availWOverride).isShrunk) {
-          const items = container.field
-            .filter(c => c && c.fieldRow === r)
-            .sort((a, b) => a.fieldCol - b.fieldCol);
-          items.forEach((c, i) => { c.fieldCol = i; });
-          rowCols[r] = items.length;
+      if (bothFit && getFieldCardMetrics(maxCols, availWOverride).isShrunk) {
+        for (let r = 0; r < 2; r++) {
+          if (totalCount[r] > 0 && getFieldCardMetrics(rowCols[r], availWOverride).isShrunk) {
+            const items = container.field
+              .filter(c => c && c.fieldRow === r)
+              .sort((a, b) => a.fieldCol - b.fieldCol);
+            items.forEach((c, i) => { c.fieldCol = i; });
+            rowCols[r] = items.length;
+          }
         }
       }
       container.fieldRowCols = rowCols;
@@ -1902,7 +1921,7 @@
       } else {
         setTimeout(() => {
           if (state.phase !== 'declare') return;
-          const shouldFold = decideCpuDeclare(p, state.field, costKan, cpuLevel);
+          const shouldFold = decideCpuDeclare(p, state.field, costKan, cpuLevel, state.declareOrder, state.players);
           if (shouldFold) {
             setLog(applyFoldDeclaration(state.players, pIdx, costKan, state.preNotes));
           } else {
@@ -1916,8 +1935,11 @@
     }
 
     // =========================================================================
-    // 5.5. COMプレイヤー AI（よわい / ふつう / つよい）
+    // 5.5. COMプレイヤー AI（よわい / ふつう / つよい / めちゃつよ：完全フェア）
     // =========================================================================
+    const MASTER_DECK = createDeck();
+    const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+
     function getTanColorMonths(color) {
       return color === 'red' ? [0, 1, 2] : [5, 8, 9];
     }
@@ -1947,125 +1969,963 @@
         }
       });
       let count = 0;
-      const all = createDeck();
-      all.forEach(c => {
+      for (let i = 0; i < MASTER_DECK.length; i++) {
+        const c = MASTER_DECK[i];
         if (c.month === month && !seen.has(c.id)) count++;
-      });
+      }
       return count;
     }
 
-    function decideCpuDeclare(player, field, costKan, level = 'normal') {
-      const hand = Array.isArray(player.hand) ? player.hand : [];
-      const teyaku = Array.isArray(player.teyaku) ? player.teyaku : [];
-      const pts = cardPoints(hand);
-      if (teyaku.length > 0) return false;
-
-      if (level === 'weak') {
-        return pts < 35 && Math.random() < 0.35;
-      }
-
-      const fieldPikaMonths = new Set((field || []).filter(c => c && !c.pendingPair && c.type === 'pika').map(c => c.month));
-      const canTakeFieldPika = hand.some(c => fieldPikaMonths.has(c.month));
-
-      const visibleCards = [...hand, ...(field || []).filter(c => c && !c.pendingPair)];
-      const redTanCount = visibleCards.filter(c => c.type === 'tan' && c.tanColor === 'red').length;
-      const blueTanCount = visibleCards.filter(c => c.type === 'tan' && c.tanColor === 'blue').length;
-      const hasTwoColorTan = redTanCount >= 2 || blueTanCount >= 2;
-
-      if (level === 'normal') {
-        if (canTakeFieldPika || hasTwoColorTan) return false;
-        if (costKan === 1) return pts < 32 && Math.random() < 0.55;
-        if (costKan === 2) return pts < 22 && Math.random() < 0.25;
-        return pts < 16 && Math.random() < 0.1;
-      }
-
-      // strong: 支払いコスト（各1〜3貫）と手札期待値から合理的に判断
-      let score = pts;
-      score += hand.filter(c => c.type === 'pika').length * 14;
-      score += (redTanCount >= 2 ? 18 : redTanCount * 5);
-      score += (blueTanCount >= 2 ? 18 : blueTanCount * 5);
-      if (canTakeFieldPika) score += 26;
-      const fieldMonths = new Set((field || []).filter(c => c && !c.pendingPair).map(c => c.month));
-      score += hand.filter(c => fieldMonths.has(c.month)).length * 6;
-      // コストが大きいほど（2番手・3番手）強気にいく
-      const foldThreshold = costKan === 1 ? 36 : costKan === 2 ? 22 : 12;
-      return score < foldThreshold;
-    }
-
-    function chooseCpuHandCard(pIdx, players, field, brokenSet, level = 'normal') {
-      const p = players[pIdx];
-      const hand = Array.isArray(p.hand) ? p.hand : [];
-      if (hand.length <= 1) return hand[0] || null;
-      const activeField = (field || []).filter(c => c && !c.pendingPair);
-      const fieldMonths = new Set(activeField.map(c => c.month));
-
-      if (level === 'weak') {
-        return hand.find(c => fieldMonths.has(c.month)) || hand[Math.floor(Math.random() * hand.length)];
-      }
-
+    function buildPublicCardStats(pIdx, players, activeField, myHand, brokenSet) {
       const redBroken = (brokenSet && brokenSet.has('red')) || isTanBrokenInPlayers(players, 'red');
       const blueBroken = (brokenSet && brokenSet.has('blue')) || isTanBrokenInPlayers(players, 'blue');
       const effBroken = new Set();
       if (redBroken) effBroken.add('red');
       if (blueBroken) effBroken.add('blue');
 
-      const otherChonRed = players.some((pl, idx) => idx !== pIdx && !pl.folded && !redBroken && (pl.captured || []).filter(c => c.type === 'tan' && c.tanColor === 'red').length >= 2);
-      const otherChonBlue = players.some((pl, idx) => idx !== pIdx && !pl.folded && !blueBroken && (pl.captured || []).filter(c => c.type === 'tan' && c.tanColor === 'blue').length >= 2);
+      const seenIds = new Set();
+      (activeField || []).forEach(c => { if (c) seenIds.add(c.id); });
+      (myHand || []).forEach(c => { if (c) seenIds.add(c.id); });
 
-      const myCap = p.captured || [];
-      const myRedPotential = [...myCap, ...hand].filter(c => getTanColorMonths('red').includes(c.month)).length;
-      const myBluePotential = [...myCap, ...hand].filter(c => getTanColorMonths('blue').includes(c.month)).length;
-      const myKasuLike = myCap.filter(c => isKasuLike(c)).length;
+      const oppRevealedMonths = new Set();
+      const oppSanbonMonths = new Set();
+      let otherHasFourDryPika = false;
+      let oppChonRed = false;
+      let oppChonBlue = false;
+      let oppChonNana = false;
+      let oppChonGoko = false;
+      let oppChonShiko = false;
+      let oppChonSujuroku = false;
+      let oppTanTotal = 0;
+      let oppDryPikaTotal = 0;
+      let oppAllPikaTotal = 0;
+
+      for (let i = 0; i < players.length; i++) {
+        const pl = players[i];
+        if (!pl) continue;
+        const cap = pl.captured || [];
+        for (let j = 0; j < cap.length; j++) seenIds.add(cap[j].id);
+        if (i === pIdx || pl.folded) continue;
+
+        const rev = pl.revealedIds
+          ? (pl.revealedIds instanceof Set ? pl.revealedIds : new Set(pl.revealedIds))
+          : null;
+        if (rev && rev.size > 0) {
+          (pl.hand || []).forEach(c => {
+            if (c && rev.has(c.id)) {
+              seenIds.add(c.id);
+              oppRevealedMonths.add(c.month);
+            }
+          });
+        }
+        (pl.teyaku || []).forEach(t => {
+          if (t && t.name === '三本' && t.month !== undefined) oppSanbonMonths.add(t.month);
+        });
+
+        let rTan = 0, bTan = 0, allTan = 0, dryP = 0, allP = 0, kasuL = 0;
+        for (let j = 0; j < cap.length; j++) {
+          const c = cap[j];
+          if (c.type === 'tan') {
+            allTan++;
+            if (c.tanColor === 'red') rTan++;
+            else if (c.tanColor === 'blue') bTan++;
+          } else if (c.type === 'pika') {
+            allP++;
+            if (c.month !== 10) dryP++;
+          }
+          if (isKasuLike(c)) kasuL++;
+        }
+        oppTanTotal += allTan;
+        oppDryPikaTotal += dryP;
+        oppAllPikaTotal += allP;
+        if (dryP >= 4) otherHasFourDryPika = true;
+        if (!redBroken && rTan >= 2) oppChonRed = true;
+        if (!blueBroken && bTan >= 2) oppChonBlue = true;
+        if (allTan >= 6) oppChonNana = true;
+        if (allP >= 4) oppChonGoko = true;
+        if (dryP >= 3) oppChonShiko = true;
+        if (kasuL >= 15) oppChonSujuroku = true;
+      }
+
+      const unseenByMonth = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      for (let i = 0; i < MASTER_DECK.length; i++) {
+        const c = MASTER_DECK[i];
+        if (!seenIds.has(c.id)) unseenByMonth[c.month]++;
+      }
+
+      const me = players[pIdx];
+      const myCap = (me && me.captured) || [];
+      const myTeyaku = (me && me.teyaku) || [];
+      const myPts = cardPoints(myCap);
       const myFukePts = fukePoints(myCap);
-      const aimSujuroku = level === 'strong' && (myKasuLike + hand.filter(c => isKasuLike(c)).length >= 11);
-      const aimFuke = level === 'strong' && hand.length <= 4 && myFukePts <= 16 && myCap.every(c => c.type !== 'pika');
+      let myKasuLike = 0, myTan = 0, myRed = 0, myBlue = 0, myDryPika = 0, myAllPika = 0;
+      for (let j = 0; j < myCap.length; j++) {
+        const c = myCap[j];
+        if (isKasuLike(c)) myKasuLike++;
+        if (c.type === 'tan') {
+          myTan++;
+          if (c.tanColor === 'red') myRed++;
+          else if (c.tanColor === 'blue') myBlue++;
+        } else if (c.type === 'pika') {
+          myAllPika++;
+          if (c.month !== 10) myDryPika++;
+        }
+      }
+      const myRedPotential = [...myCap, ...myHand].filter(c => getTanColorMonths('red').includes(c.month)).length;
+      const myBluePotential = [...myCap, ...myHand].filter(c => getTanColorMonths('blue').includes(c.month)).length;
+      const mySanbonMonths = new Set(myTeyaku.filter(t => t && t.name === '三本' && t.month !== undefined).map(t => t.month));
 
+      return {
+        redBroken, blueBroken, effBroken,
+        unseenByMonth, oppRevealedMonths, oppSanbonMonths,
+        otherHasFourDryPika,
+        oppChonRed, oppChonBlue, oppChonNana, oppChonGoko, oppChonShiko, oppChonSujuroku,
+        oppTanTotal, oppDryPikaTotal, oppAllPikaTotal,
+        myCap, myPts, myFukePts, myKasuLike, myTan, myRed, myBlue, myDryPika, myAllPika,
+        myRedPotential, myBluePotential,
+        myHasKarasu: myTeyaku.some(t => t && t.name === 'カラス'),
+        myHasKinkira: myTeyaku.some(t => t && t.name === 'キンキラ'),
+        mySanbonMonths,
+        aimSujuroku: myKasuLike + myHand.filter(isKasuLike).length >= 11,
+        aimFuke: myHand.length <= 5 && myFukePts <= 18 && myAllPika === 0,
+        nanaAlive: oppTanTotal < 4,
+      };
+    }
+
+    function evaluateCpuMoveHeuristic(pIdx, players, activeField, card, target, matches, brokenSet, statsOverride = null) {
+      const p = players[pIdx];
+      const hand = Array.isArray(p.hand) ? p.hand : [];
+      const st = statsOverride || buildPublicCardStats(pIdx, players, activeField, hand, brokenSet);
+      let score = 0;
+
+      if (matches.length > 0) {
+        const taken = matches.length === 3 ? [card, ...matches] : [card, target];
+        const leftover = matches.length === 3 ? [] : matches.filter(m => m.id !== target.id);
+        const nextCap = st.myCap.concat(taken);
+
+        // 1. 即・出来役成立は最優先
+        const dekiNow = evaluateDekiyaku(nextCap, false, false);
+        if (dekiNow.length > 0) {
+          const winKan = dekiNow.reduce((s, d) => s + d.kan, 0);
+          return 1200 + winKan * 40;
+        }
+        // 最終手札なら終局出来役（四光・フケ）もチェック
+        if (hand.length === 1) {
+          const dekiEnd = evaluateDekiyaku(nextCap, false, true);
+          if (dekiEnd.length > 0) {
+            const winKan = dekiEnd.reduce((s, d) => s + d.kan, 0);
+            score += 900 + winKan * 35;
+          }
+        }
+        // 2. 確定四光の献上（相手が乾きピカ4枚保持時に柳ピカを取る）を絶対回避
+        if (st.otherHasFourDryPika && taken.some(c => c.month === 10 && c.type === 'pika')) {
+          score -= 950;
+        }
+
+        const takePts = taken.reduce((s, c) => s + c.points, 0);
+        const nextPts = st.myPts + takePts;
+        score += 28 + takePts * (st.myHasKinkira ? 1.8 : 1.4);
+
+        // 3. 手役条件（カラス / キンキラ / 三本飛び込み）
+        if (st.myHasKarasu) {
+          if (st.myPts < 88 && nextPts >= 88) score -= 75;
+          else if (nextPts >= 80 && nextPts < 88) score -= 18;
+        }
+        if (st.myHasKinkira && st.myPts < 88 && nextPts >= 88) {
+          score += 55;
+        }
+        if (st.mySanbonMonths.has(card.month)) {
+          const sameCnt = nextCap.filter(c => c.month === card.month).length;
+          if (sameCnt === 4) score += 24;
+        }
+
+        // 4. 役札・全出来役育成・相手チョン阻止
+        taken.forEach(c => {
+          if (c.type === 'pika') {
+            score += 36;
+            if (st.oppChonGoko) score += 95;
+            if (c.month !== 10 && st.oppChonShiko) score += 85;
+            if (st.myDryPika >= 2 && c.month !== 10 && st.oppDryPikaTotal === 0) score += 24;
+            if (st.myAllPika >= 3 && st.oppAllPikaTotal === 0) score += 28;
+          }
+          if (c.type === 'tan') {
+            if (c.tanColor === 'red' && !st.redBroken) {
+              score += 28 + (st.myRedPotential >= 2 ? 16 : 0) + (st.myRed === 1 ? 14 : 0);
+              if (st.oppChonRed) score += 75;
+            } else if (c.tanColor === 'blue' && !st.blueBroken) {
+              score += 28 + (st.myBluePotential >= 2 ? 16 : 0) + (st.myBlue === 1 ? 14 : 0);
+              if (st.oppChonBlue) score += 75;
+            } else if (st.nanaAlive) {
+              score += 10 + (st.myTan >= 4 ? 16 : 0);
+            }
+            if (st.oppChonNana) score += 65;
+          }
+          if (isKasuLike(c)) {
+            if (st.aimSujuroku) score += 22;
+            if (st.oppChonSujuroku) score += 50;
+          }
+          if (st.aimFuke) {
+            // フケでは柳札はすべて1点として扱う
+            const fVal = fukePoints([c]);
+            if (fVal >= 10) score -= 45;
+            else if (fVal >= 5) score -= 18;
+            else score += 8;
+          }
+        });
+
+        if (matches.length === 3) score += 42;
+
+        // 5. 2枚マッチ時、場に残る1枚を相手に取られるリスクを減点
+        leftover.forEach(c => {
+          const unseen = st.unseenByMonth[c.month];
+          if (unseen > 0) {
+            let risk = c.points * 0.9;
+            if (c.type === 'pika') risk += 28;
+            if (c.type === 'tan' && c.tanColor === 'red' && !st.redBroken) risk += st.oppChonRed ? 65 : 22;
+            if (c.type === 'tan' && c.tanColor === 'blue' && !st.blueBroken) risk += st.oppChonBlue ? 65 : 22;
+            if (st.oppRevealedMonths.has(c.month)) risk += 18;
+            score -= risk;
+          }
+        });
+      } else {
+        // 捨て札（場出し）評価
+        const unseen = st.unseenByMonth[card.month];
+        const handSameMonth = hand.filter(c => c.month === card.month).length;
+        const isCompletelySafe = unseen === 0 && !st.oppRevealedMonths.has(card.month);
+
+        if (isCompletelySafe) {
+          score += 6;
+          if (st.myHasKarasu && card.points >= 10) score += 10;
+          if (handSameMonth >= 2) score += 14; // 枯れ月ペアを自分で次巡回収できる
+        } else {
+          score -= card.points * 1.25;
+          if (card.type === 'pika') score -= 48;
+          if (isShadowOfTan(card, 'red', st.effBroken)) {
+            score -= st.oppChonRed ? 125 : 50;
+          }
+          if (isShadowOfTan(card, 'blue', st.effBroken)) {
+            score -= st.oppChonBlue ? 125 : 50;
+          }
+          if (st.oppChonNana && (card.type === 'tan' || unseen > 0)) {
+            if (card.type === 'tan') score -= 75;
+          }
+          if (st.oppChonGoko && (card.type === 'pika' || [0, 2, 7, 10, 11].includes(card.month))) {
+            score -= card.type === 'pika' ? 110 : 35;
+          }
+          if (st.oppChonShiko && [0, 2, 7, 11].includes(card.month)) {
+            score -= card.type === 'pika' ? 105 : 30;
+          }
+          if (st.oppChonSujuroku && isKasuLike(card)) {
+            score -= 40;
+          }
+          if (st.oppRevealedMonths.has(card.month)) {
+            score -= st.oppSanbonMonths.has(card.month) ? 65 : 32;
+          }
+          score -= unseen * (card.type === 'pika' ? 18 : card.type === 'tan' ? 8 : 3);
+        }
+
+        if (st.aimSujuroku && !isKasuLike(card)) score += 6;
+        if (st.aimFuke && fukePoints([card]) >= 10) score += 10;
+      }
+
+      return score;
+    }
+
+    function listLegalCpuMoves(hand, activeField) {
+      const moves = [];
+      for (let i = 0; i < hand.length; i++) {
+        const card = hand[i];
+        const matches = activeField.filter(c => c.month === card.month);
+        if (matches.length === 3) {
+          moves.push({ card, target: matches[0], matches });
+        } else if (matches.length === 2) {
+          moves.push({ card, target: matches[0], matches });
+          moves.push({ card, target: matches[1], matches });
+        } else if (matches.length === 1) {
+          moves.push({ card, target: matches[0], matches });
+        } else {
+          moves.push({ card, target: null, matches });
+        }
+      }
+      return moves;
+    }
+
+    function cloneCardLite(c) {
+      return { ...c };
+    }
+
+    function sampleFairWorld(myIdx, players, activeField, myHand, extraSeenCards = [], deckCountOverride = null) {
+      const seenIds = new Set();
+      (activeField || []).forEach(c => { if (c) seenIds.add(c.id); });
+      (myHand || []).forEach(c => { if (c) seenIds.add(c.id); });
+      (extraSeenCards || []).forEach(c => { if (c) seenIds.add(c.id); });
+
+      const knownOppCards = [[], [], [], []];
+      const oppUnknownNeed = [0, 0, 0, 0];
+
+      for (let i = 0; i < players.length; i++) {
+        const pl = players[i];
+        if (!pl) continue;
+        (pl.captured || []).forEach(c => { if (c) seenIds.add(c.id); });
+        if (i === myIdx || pl.folded) continue;
+
+        const rev = pl.revealedIds
+          ? (pl.revealedIds instanceof Set ? pl.revealedIds : new Set(pl.revealedIds))
+          : null;
+        const pHand = pl.hand || [];
+        let revCount = 0;
+        if (rev && rev.size > 0) {
+          pHand.forEach(c => {
+            if (c && rev.has(c.id)) {
+              seenIds.add(c.id);
+              knownOppCards[i].push(cloneCardLite(c));
+              revCount++;
+            }
+          });
+        }
+        oppUnknownNeed[i] = Math.max(0, pHand.length - revCount);
+      }
+
+      const pool = [];
+      for (let i = 0; i < MASTER_DECK.length; i++) {
+        const c = MASTER_DECK[i];
+        if (!seenIds.has(c.id)) pool.push(cloneCardLite(c));
+      }
+      // シャッフル（Fisher-Yates）
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+      }
+
+      const simHands = [[], [], [], []];
+      simHands[myIdx] = (myHand || []).map(cloneCardLite);
+
+      // 公開手役（ピカ一/十一/タン一）から論理的に確定する伏せ札1枚の種別制約を反映
+      const takeMatchingFromPool = (pred) => {
+        for (let k = pool.length - 1; k >= 0; k--) {
+          if (pred(pool[k])) return pool.splice(k, 1)[0];
+        }
+        return null;
+      };
+
+      for (let i = 0; i < players.length; i++) {
+        if (i === myIdx || !players[i] || players[i].folded) continue;
+        simHands[i] = knownOppCards[i].slice();
+        const teyaku = players[i].teyaku || [];
+        if (oppUnknownNeed[i] === 1 && teyaku.length > 0) {
+          const names = teyaku.map(t => t.name);
+          let forced = null;
+          if (names.includes('ピカ一')) forced = takeMatchingFromPool(c => c.type === 'pika');
+          else if (names.includes('十一')) forced = takeMatchingFromPool(c => c.type === 'tane');
+          else if (names.includes('タン一')) forced = takeMatchingFromPool(c => c.type === 'tan');
+          if (forced) {
+            simHands[i].push(forced);
+            oppUnknownNeed[i]--;
+          }
+        }
+      }
+
+      for (let i = 0; i < players.length; i++) {
+        if (i === myIdx || !players[i] || players[i].folded) continue;
+        while (oppUnknownNeed[i] > 0 && pool.length > 0) {
+          simHands[i].push(pool.pop());
+          oppUnknownNeed[i]--;
+        }
+      }
+
+      let simDeck = pool;
+      if (deckCountOverride !== null && simDeck.length > deckCountOverride) {
+        simDeck = simDeck.slice(0, deckCountOverride);
+      }
+
+      return {
+        hands: simHands,
+        deck: simDeck,
+        field: (activeField || []).map(cloneCardLite),
+      };
+    }
+
+    function computeSimRoundScores(simPlayers, winnerIdx, dekiList) {
+      const activeIdxs = [];
+      for (let i = 0; i < simPlayers.length; i++) {
+        if (!simPlayers[i].folded) activeIdxs.push(i);
+      }
+      const deltas = [0, 0, 0, 0];
+      const isDekiyakuEnd = winnerIdx >= 0 && dekiList && dekiList.length > 0;
+
+      if (isDekiyakuEnd) {
+        const winKan = dekiList.reduce((s, d) => s + d.kan, 0);
+        const winMon = winKan * 6;
+        for (let a = 0; a < activeIdxs.length; a++) {
+          const idx = activeIdxs[a];
+          deltas[idx] += (idx === winnerIdx) ? winMon * 2 : -winMon;
+        }
+      } else {
+        for (let a = 0; a < activeIdxs.length; a++) {
+          const idx = activeIdxs[a];
+          deltas[idx] += cardPoints(simPlayers[idx].captured) - 88;
+        }
+      }
+
+      for (let a = 0; a < activeIdxs.length; a++) {
+        const idx = activeIdxs[a];
+        const p = simPlayers[idx];
+        const pts = cardPoints(p.captured);
+        const tList = p.teyaku || [];
+        for (let t = 0; t < tList.length; t++) {
+          const tk = tList[t];
+          if (isDekiyakuEnd && (tk.cond === 'under88' || tk.cond === 'over88')) continue;
+          if (tk.cond === 'under88' && pts >= 88) continue;
+          if (tk.cond === 'over88' && pts < 88) continue;
+          let effKan = tk.kan;
+          if (tk.name === '三本' && tk.month !== undefined) {
+            let cnt = 0;
+            for (let k = 0; k < p.captured.length; k++) {
+              if (p.captured[k].month === tk.month) cnt++;
+            }
+            if (cnt === 4) effKan += 1;
+          }
+          const mon = effKan * 6;
+          for (let b = 0; b < activeIdxs.length; b++) {
+            const other = activeIdxs[b];
+            deltas[other] += (other === idx) ? mon * 2 : -mon;
+          }
+        }
+      }
+      return deltas;
+    }
+
+    function simApplyCard(field, card, target) {
+      const matches = [];
+      for (let i = 0; i < field.length; i++) {
+        if (field[i].month === card.month) matches.push(i);
+      }
+      if (matches.length === 3) {
+        const taken = [card, field[matches[0]], field[matches[1]], field[matches[2]]];
+        // 後ろから削除してインデックスずれ防止
+        field.splice(matches[2], 1);
+        field.splice(matches[1], 1);
+        field.splice(matches[0], 1);
+        return taken;
+      }
+      if (matches.length > 0) {
+        let pickIdx = matches[0];
+        if (target) {
+          for (let m = 0; m < matches.length; m++) {
+            if (field[matches[m]].id === target.id) { pickIdx = matches[m]; break; }
+          }
+        } else if (matches.length > 1) {
+          for (let m = 1; m < matches.length; m++) {
+            if (field[matches[m]].points > field[pickIdx].points) pickIdx = matches[m];
+          }
+        }
+        const matched = field[pickIdx];
+        field.splice(pickIdx, 1);
+        return [card, matched];
+      }
+      field.push(card);
+      return [];
+    }
+
+    function chooseFastRolloutMove(pIdx, simPlayers, field, brokenSet) {
+      const p = simPlayers[pIdx];
+      const hand = p.hand;
+      if (hand.length === 0) return null;
+      if (hand.length === 1) {
+        const c = hand[0];
+        const m = field.filter(fc => fc.month === c.month);
+        if (m.length === 2) {
+          const s0 = evaluateCpuMoveHeuristic(pIdx, simPlayers, field, c, m[0], m, brokenSet);
+          const s1 = evaluateCpuMoveHeuristic(pIdx, simPlayers, field, c, m[1], m, brokenSet);
+          return { card: c, target: s1 > s0 ? m[1] : m[0] };
+        }
+        return { card: c, target: m[0] || null };
+      }
+
+      const st = buildPublicCardStats(pIdx, simPlayers, field, hand, brokenSet);
       let bestCard = hand[0];
+      let bestTarget = null;
       let bestScore = -Infinity;
 
-      hand.forEach(card => {
-        const matches = activeField.filter(c => c.month === card.month);
-        let score = 0;
-
-        if (matches.length > 0) {
-          const takePts = card.points + matches.reduce((s, m) => s + m.points, 0);
-          score += 30 + takePts * 1.4;
-          const allTaken = [card, ...matches];
-          allTaken.forEach(c => {
-            if (c.type === 'pika') score += 35;
-            if (c.type === 'tan' && c.tanColor === 'red' && !redBroken) score += 28 + (myRedPotential >= 2 ? 16 : 0);
-            if (c.type === 'tan' && c.tanColor === 'blue' && !blueBroken) score += 28 + (myBluePotential >= 2 ? 16 : 0);
-            if (level === 'strong' && otherChonRed && c.type === 'tan' && c.tanColor === 'red') score += 45;
-            if (level === 'strong' && otherChonBlue && c.type === 'tan' && c.tanColor === 'blue') score += 45;
-            if (aimSujuroku && isKasuLike(c)) score += 22;
-            if (aimFuke && c.points >= 10) score -= 40;
-          });
-          if (matches.length === 3) score += 40;
+      for (let i = 0; i < hand.length; i++) {
+        const c = hand[i];
+        const matches = field.filter(fc => fc.month === c.month);
+        if (matches.length === 2) {
+          for (let m = 0; m < 2; m++) {
+            const sc = evaluateCpuMoveHeuristic(pIdx, simPlayers, field, c, matches[m], matches, brokenSet, st);
+            if (sc > bestScore) { bestScore = sc; bestCard = c; bestTarget = matches[m]; }
+          }
         } else {
-          // 場に合わない札を捨てるリスク評価
-          score -= card.points * 1.2;
-          if (card.type === 'pika') score -= 45;
-          if (isShadowOfTan(card, 'red', effBroken)) {
-            score -= otherChonRed ? 120 : (level === 'strong' ? 50 : 35);
-          }
-          if (isShadowOfTan(card, 'blue', effBroken)) {
-            score -= otherChonBlue ? 120 : (level === 'strong' ? 50 : 35);
-          }
-          if (level === 'strong') {
-            const unseen = countUnseenInMonth(card.month, players, activeField, hand);
-            // 未確認の同月札が多いほど山札や相手に取られやすい
-            score -= unseen * (card.type === 'pika' ? 18 : card.type === 'tan' ? 8 : 3);
-            if (aimSujuroku && !isKasuLike(card)) score += 6;
+          const t = matches.length > 0 ? matches[0] : null;
+          const sc = evaluateCpuMoveHeuristic(pIdx, simPlayers, field, c, t, matches, brokenSet, st);
+          if (sc > bestScore) { bestScore = sc; bestCard = c; bestTarget = t; }
+        }
+      }
+      return { card: bestCard, target: bestTarget };
+    }
+
+    function simCheckTurnEnd(simPlayers, pIdx, brokenSet) {
+      const deki = evaluateDekiyaku(simPlayers[pIdx].captured, false, false);
+      if (deki.length > 0) return { winnerIdx: pIdx, dekiList: deki };
+      const shikoW = findConfirmedShikoWinnerIdxForPlayers(simPlayers);
+      if (shikoW >= 0) return { winnerIdx: shikoW, dekiList: [{ name: '四光', kan: 12 }] };
+      if (!brokenSet.has('red') && isTanBrokenInPlayers(simPlayers, 'red')) brokenSet.add('red');
+      if (!brokenSet.has('blue') && isTanBrokenInPlayers(simPlayers, 'blue')) brokenSet.add('blue');
+      return null;
+    }
+
+    function simulateMonthPlayout(simPlayers, simField, simDeck, brokenSet, declareOrder, startTurnIdx, myIdx, initialMove, skipHandStep) {
+      const nextTurn = (curIdx) => {
+        const order = (Array.isArray(declareOrder) && declareOrder.length === 4) ? declareOrder : [0, 1, 2, 3];
+        const pos = order.indexOf(curIdx);
+        for (let step = 1; step <= 4; step++) {
+          const cand = order[(Math.max(pos, 0) + step) % 4];
+          if (!simPlayers[cand].folded) return cand;
+        }
+        return curIdx;
+      };
+
+      const runTurn = (pIdx, move, handAlreadyDone) => {
+        const p = simPlayers[pIdx];
+        if (!handAlreadyDone && move && move.card) {
+          const hIdx = p.hand.findIndex(c => c.id === move.card.id);
+          if (hIdx >= 0) {
+            const c = p.hand.splice(hIdx, 1)[0];
+            const got = simApplyCard(simField, c, move.target);
+            if (got.length > 0) p.captured.push(...got);
           }
         }
+        if (simDeck.length > 0) {
+          const drawn = simDeck.pop();
+          const dm = simField.filter(fc => fc.month === drawn.month);
+          let dTarget = null;
+          if (dm.length === 2) {
+            const s0 = evaluateCpuMoveHeuristic(pIdx, simPlayers, simField, drawn, dm[0], dm, brokenSet);
+            const s1 = evaluateCpuMoveHeuristic(pIdx, simPlayers, simField, drawn, dm[1], dm, brokenSet);
+            dTarget = s1 > s0 ? dm[1] : dm[0];
+          }
+          const got = simApplyCard(simField, drawn, dTarget);
+          if (got.length > 0) p.captured.push(...got);
+        }
+        return simCheckTurnEnd(simPlayers, pIdx, brokenSet);
+      };
 
-        if (score > bestScore) {
-          bestScore = score;
-          bestCard = card;
+      let curIdx = startTurnIdx;
+      if (initialMove || skipHandStep) {
+        const end = runTurn(curIdx, initialMove, skipHandStep);
+        if (end) return computeSimRoundScores(simPlayers, end.winnerIdx, end.dekiList);
+        curIdx = nextTurn(curIdx);
+      }
+
+      let safety = 0;
+      while (safety++ < 32) {
+        const anyLeft = simPlayers.some(pl => !pl.folded && pl.hand.length > 0);
+        if (!anyLeft) break;
+        const p = simPlayers[curIdx];
+        if (!p.folded && p.hand.length > 0) {
+          const mv = chooseFastRolloutMove(curIdx, simPlayers, simField, brokenSet);
+          const end = runTurn(curIdx, mv, false);
+          if (end) return computeSimRoundScores(simPlayers, end.winnerIdx, end.dekiList);
+        }
+        curIdx = nextTurn(curIdx);
+      }
+
+      const activeIdxs = [];
+      for (let i = 0; i < simPlayers.length; i++) {
+        if (!simPlayers[i].folded) activeIdxs.push(i);
+      }
+      const det = detectRoundEndDekiyaku(simPlayers, activeIdxs);
+      return computeSimRoundScores(simPlayers, det.winnerIdx, det.dekiList);
+    }
+
+    function buildSimPlayersFromWorld(players, world) {
+      return players.map((pl, idx) => ({
+        folded: !!pl.folded,
+        captured: (pl.captured || []).map(cloneCardLite),
+        hand: (world.hands[idx] || []).map(cloneCardLite),
+        teyaku: pl.teyaku || [],
+        revealedIds: pl.revealedIds
+          ? (pl.revealedIds instanceof Set ? new Set(pl.revealedIds) : new Set(pl.revealedIds))
+          : new Set(),
+      }));
+    }
+
+    function scoreSimDeltaForMe(deltas, players, myIdx) {
+      const myD = deltas[myIdx] || 0;
+      let oppSum = 0;
+      let oppCnt = 0;
+      for (let i = 0; i < players.length; i++) {
+        if (i !== myIdx && !players[i].folded) {
+          oppSum += deltas[i] || 0;
+          oppCnt++;
+        }
+      }
+      const oppAvg = oppCnt > 0 ? oppSum / oppCnt : 0;
+      return myD + 0.1 * (myD - oppAvg);
+    }
+
+    function chooseCpuMoveMonteCarlo(pIdx, players, activeField, brokenSet, declareOrder) {
+      const p = players[pIdx];
+      const hand = Array.isArray(p.hand) ? p.hand : [];
+      if (hand.length <= 1) {
+        const c = hand[0] || null;
+        if (!c) return { card: null, target: null };
+        const m = activeField.filter(fc => fc.month === c.month);
+        if (m.length === 2) {
+          return { card: c, target: chooseCpuDeckTargetMonteCarlo(pIdx, players, activeField, c, m, brokenSet, declareOrder) };
+        }
+        return { card: c, target: m[0] || null };
+      }
+
+      const moves = listLegalCpuMoves(hand, activeField);
+      if (moves.length === 1) return { card: moves[0].card, target: moves[0].target };
+
+      const st = buildPublicCardStats(pIdx, players, activeField, hand, brokenSet);
+      const heurScores = moves.map(mv =>
+        evaluateCpuMoveHeuristic(pIdx, players, activeField, mv.card, mv.target, mv.matches, brokenSet, st)
+      );
+      // 即勝ち手がある場合は探索不要で即選択
+      for (let i = 0; i < heurScores.length; i++) {
+        if (heurScores[i] >= 1200) return { card: moves[i].card, target: moves[i].target };
+      }
+
+      const maxWorlds = hand.length >= 5 ? 36 : hand.length >= 3 ? 48 : 60;
+      const budgetMs = 65;
+      const startTime = nowMs();
+      const totals = new Float64Array(moves.length);
+      let completedWorlds = 0;
+
+      for (let w = 0; w < maxWorlds; w++) {
+        if (w > 0 && nowMs() - startTime >= budgetMs) break;
+        const world = sampleFairWorld(pIdx, players, activeField, hand);
+        // 共通乱数（CRN）：同一世界を全候補手で評価して分散を抑える
+        for (let i = 0; i < moves.length; i++) {
+          const simPlayers = buildSimPlayersFromWorld(players, world);
+          const simField = world.field.map(cloneCardLite);
+          const simDeck = world.deck.map(cloneCardLite);
+          const simBroken = new Set(st.effBroken);
+          const deltas = simulateMonthPlayout(
+            simPlayers, simField, simDeck, simBroken, declareOrder, pIdx, pIdx, moves[i], false
+          );
+          totals[i] += scoreSimDeltaForMe(deltas, simPlayers, pIdx);
+        }
+        completedWorlds++;
+      }
+
+      if (completedWorlds === 0) {
+        let bestI = 0;
+        for (let i = 1; i < heurScores.length; i++) if (heurScores[i] > heurScores[bestI]) bestI = i;
+        return { card: moves[bestI].card, target: moves[bestI].target };
+      }
+
+      let bestI = 0;
+      let bestVal = -Infinity;
+      for (let i = 0; i < moves.length; i++) {
+        const val = (totals[i] / completedWorlds) + heurScores[i] * 0.001;
+        if (val > bestVal) { bestVal = val; bestI = i; }
+      }
+      return { card: moves[bestI].card, target: moves[bestI].target };
+    }
+
+    function chooseCpuDeckTargetMonteCarlo(pIdx, players, field, drawnCard, matches, brokenSet, declareOrder) {
+      if (!Array.isArray(matches) || matches.length < 2) return matches[0] || null;
+      const activeField = (field || []).filter(c => c && !c.pendingPair);
+      const p = players[pIdx];
+      const hand = (p && p.hand) || [];
+      const st = buildPublicCardStats(pIdx, players, activeField, hand, brokenSet);
+      const heurScores = matches.map(m =>
+        evaluateCpuMoveHeuristic(pIdx, players, activeField, drawnCard, m, matches, brokenSet, st)
+      );
+      for (let i = 0; i < heurScores.length; i++) {
+        if (heurScores[i] >= 1200) return matches[i];
+      }
+
+      const maxWorlds = 50;
+      const budgetMs = 65;
+      const startTime = nowMs();
+      const totals = [0, 0];
+      let completedWorlds = 0;
+
+      const order = (Array.isArray(declareOrder) && declareOrder.length === 4) ? declareOrder : [0, 1, 2, 3];
+      const pos = order.indexOf(pIdx);
+      let nextIdx = pIdx;
+      for (let step = 1; step <= 4; step++) {
+        const cand = order[(Math.max(pos, 0) + step) % 4];
+        if (!players[cand].folded) { nextIdx = cand; break; }
+      }
+
+      for (let w = 0; w < maxWorlds; w++) {
+        if (w > 0 && nowMs() - startTime >= budgetMs) break;
+        const world = sampleFairWorld(pIdx, players, activeField, hand, [drawnCard]);
+        for (let i = 0; i < matches.length; i++) {
+          const simPlayers = buildSimPlayersFromWorld(players, world);
+          const simField = world.field.map(cloneCardLite);
+          const simDeck = world.deck.map(cloneCardLite);
+          const simBroken = new Set(st.effBroken);
+          const got = simApplyCard(simField, cloneCardLite(drawnCard), matches[i]);
+          if (got.length > 0) simPlayers[pIdx].captured.push(...got);
+          const endNow = simCheckTurnEnd(simPlayers, pIdx, simBroken);
+          const deltas = endNow
+            ? computeSimRoundScores(simPlayers, endNow.winnerIdx, endNow.dekiList)
+            : simulateMonthPlayout(simPlayers, simField, simDeck, simBroken, declareOrder, nextIdx, pIdx, null, false);
+          totals[i] += scoreSimDeltaForMe(deltas, simPlayers, pIdx);
+        }
+        completedWorlds++;
+      }
+
+      if (completedWorlds === 0) return heurScores[1] > heurScores[0] ? matches[1] : matches[0];
+      const v0 = totals[0] / completedWorlds + heurScores[0] * 0.001;
+      const v1 = totals[1] / completedWorlds + heurScores[1] * 0.001;
+      return v1 > v0 ? matches[1] : matches[0];
+    }
+
+    function decideCpuDeclareMonteCarlo(player, field, costKan, declareOrder, players) {
+      const myIdx = Array.isArray(players) ? players.indexOf(player) : -1;
+      if (myIdx < 0 || !Array.isArray(declareOrder) || declareOrder.length !== 4) return false;
+      const activeField = (field || []).filter(c => c && !c.pendingPair);
+      const hand = Array.isArray(player.hand) ? player.hand : [];
+      const foldCost = costKan * 18; // 各costKan貫 × 3人 = costKan*18文
+
+      const maxWorlds = 32;
+      const budgetMs = 55;
+      const startTime = nowMs();
+      let sumGoDelta = 0;
+      let completedWorlds = 0;
+
+      for (let w = 0; w < maxWorlds; w++) {
+        if (w > 0 && nowMs() - startTime >= budgetMs) break;
+        const pool = [];
+        const seen = new Set();
+        hand.forEach(c => seen.add(c.id));
+        activeField.forEach(c => seen.add(c.id));
+        for (let i = 0; i < MASTER_DECK.length; i++) {
+          if (!seen.has(MASTER_DECK[i].id)) pool.push(cloneCardLite(MASTER_DECK[i]));
+        }
+        for (let i = pool.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+        }
+
+        const simPlayers = players.map((pl, idx) => {
+          const h = idx === myIdx ? hand.map(cloneCardLite) : pool.splice(0, 7);
+          const cands = idx === myIdx ? (pl.teyakuCandidates || [pl.teyaku || []]) : evaluateTeyakuCandidates(h);
+          return {
+            name: pl.name,
+            mon: pl.mon || 300,
+            preDelta: 0,
+            folded: false,
+            hand: h,
+            captured: [],
+            teyaku: idx === myIdx ? (pl.teyaku || []) : (cands[0] || []),
+            revealedIds: new Set(),
+            stats: { buyCount: 0, buyMon: 0 },
+          };
+        });
+        const simField = activeField.map(cloneCardLite);
+        let simDeck = pool;
+
+        // 自分が「いく」した場合の後続宣言をstrong基準で進行
+        let foldedSomeone = false;
+        for (let step = costKan; step < 3; step++) {
+          const nextSeat = declareOrder[step];
+          const np = simPlayers[nextSeat];
+          if (decideCpuDeclare(np, simField, step + 1, 'strong', declareOrder, simPlayers)) {
+            applyFoldDeclaration(simPlayers, nextSeat, step + 1, []);
+            foldedSomeone = true;
+            break;
+          }
+        }
+        if (!foldedSomeone) {
+          resolveOriBuyAndApply(simPlayers, declareOrder, []);
+        }
+        simDeck = returnFoldedHandsToDeck(simPlayers, simDeck);
+
+        // 自分が4番手「おり」になることは step < 3 のため無い
+        const activeOrder = declareOrder.filter(idx => !simPlayers[idx].folded);
+        const startIdx = activeOrder[0];
+        const deltas = simulateMonthPlayout(
+          simPlayers, simField, simDeck, new Set(), declareOrder, startIdx, myIdx, null, false
+        );
+        sumGoDelta += (deltas[myIdx] || 0) + (simPlayers[myIdx].preDelta || 0);
+        completedWorlds++;
+      }
+
+      if (completedWorlds === 0) return false;
+      const expectedGo = sumGoDelta / completedWorlds;
+      return expectedGo < -(foldCost + 8);
+    }
+
+    function evalStrongDeclareScore(player, field, costKan) {
+      const hand = Array.isArray(player.hand) ? player.hand : [];
+      const activeField = (field || []).filter(c => c && !c.pendingPair);
+      const handMonths = new Set(hand.map(c => c.month));
+      const fieldByMonth = {};
+      activeField.forEach(c => { (fieldByMonth[c.month] = fieldByMonth[c.month] || []).push(c); });
+
+      let score = cardPoints(hand);
+      score += hand.filter(c => c.type === 'pika').length * 12;
+
+      // 自分の手札または自分が場から取れる赤/青タンのみカウント
+      const myReachCards = [...hand];
+      activeField.forEach(fc => { if (handMonths.has(fc.month)) myReachCards.push(fc); });
+      const myRed = myReachCards.filter(c => c.type === 'tan' && c.tanColor === 'red').length;
+      const myBlue = myReachCards.filter(c => c.type === 'tan' && c.tanColor === 'blue').length;
+      score += (myRed >= 2 ? 18 : myRed * 6);
+      score += (myBlue >= 2 ? 18 : myBlue * 6);
+
+      // 場とのマッチ価値（1番手は確実に取りやすく、2・3番手は先に取られるため割引）
+      const seatFactor = costKan === 1 ? 1.15 : costKan === 2 ? 0.75 : 0.55;
+      let matchValue = 0;
+      let matchedHandCount = 0;
+      hand.forEach(c => {
+        const fm = fieldByMonth[c.month];
+        if (!fm || fm.length === 0) return;
+        matchedHandCount++;
+        if (fm.length === 3) {
+          matchValue += 35;
+        } else {
+          const bestF = fm.reduce((b, x) => x.points > b.points ? x : b, fm[0]);
+          matchValue += bestF.points * 1.1;
+          if (bestF.type === 'pika') matchValue += 14;
+          if (bestF.type === 'tan' && (bestF.tanColor === 'red' || bestF.tanColor === 'blue')) matchValue += 10;
         }
       });
+      score += matchValue * seatFactor + matchedHandCount * 3;
 
-      return bestCard;
+      // 手札内同月ペア（自力回収しやすい）
+      const handMCount = {};
+      hand.forEach(c => { handMCount[c.month] = (handMCount[c.month] || 0) + 1; });
+      Object.values(handMCount).forEach(cnt => { if (cnt >= 2) score += 8; });
+
+      // 3番手（ピキ）は最終手番有利を反映
+      if (costKan === 3) score += 10;
+      return score;
+    }
+
+    function decideCpuDeclare(player, field, costKan, level = 'normal', declareOrder = null, players = null) {
+      const hand = Array.isArray(player.hand) ? player.hand : [];
+      const teyaku = Array.isArray(player.teyaku) ? player.teyaku : [];
+      const pts = cardPoints(hand);
+      if (teyaku.length > 0) return false;
+
+      if (level === 'weak') {
+        return costKan === 1 && pts < 26 && Math.random() < 0.35;
+      }
+
+      const activeField = (field || []).filter(c => c && !c.pendingPair);
+      const fieldPikaMonths = new Set(activeField.filter(c => c.type === 'pika').map(c => c.month));
+      const canTakeFieldPika = hand.some(c => fieldPikaMonths.has(c.month));
+
+      if (level === 'normal') {
+        const handRed = hand.filter(c => c.type === 'tan' && c.tanColor === 'red').length;
+        const handBlue = hand.filter(c => c.type === 'tan' && c.tanColor === 'blue').length;
+        if (canTakeFieldPika || handRed >= 2 || handBlue >= 2) return false;
+        if (costKan === 1) return pts < 34 && Math.random() < 0.55;
+        if (costKan === 2) return pts < 22 && Math.random() < 0.20;
+        return pts < 14 && Math.random() < 0.05;
+      }
+
+      // おりると即破産（持ち金 <= costKan*18文）になる場合は必ず「いく」
+      if (typeof player.mon === 'number' && player.mon <= costKan * 18) return false;
+
+      if (level === 'super' && Array.isArray(declareOrder) && Array.isArray(players)) {
+        return decideCpuDeclareMonteCarlo(player, activeField, costKan, declareOrder, players);
+      }
+
+      // strong: 自分の手札と場マッチ期待値を席順係数で評価
+      const score = evalStrongDeclareScore(player, activeField, costKan);
+      const foldThreshold = costKan === 1 ? 80 : costKan === 2 ? 42 : 18;
+      return score < foldThreshold;
+    }
+
+    function chooseCpuDeckTarget(pIdx, players, field, drawnCard, matches, level = 'normal', brokenSet = null, declareOrder = null) {
+      if (!Array.isArray(matches) || matches.length < 2) return matches[0] || null;
+      if (level === 'weak' || level === 'normal') {
+        return matches.reduce((b, cur) => cur.points > b.points ? cur : b, matches[0]);
+      }
+      if (level === 'super') {
+        return chooseCpuDeckTargetMonteCarlo(pIdx, players, field, drawnCard, matches, brokenSet, declareOrder);
+      }
+      const activeField = (field || []).filter(c => c && !c.pendingPair);
+      const p = players[pIdx];
+      const st = buildPublicCardStats(pIdx, players, activeField, (p && p.hand) || [], brokenSet);
+      const s0 = evaluateCpuMoveHeuristic(pIdx, players, activeField, drawnCard, matches[0], matches, brokenSet, st);
+      const s1 = evaluateCpuMoveHeuristic(pIdx, players, activeField, drawnCard, matches[1], matches, brokenSet, st);
+      return s1 > s0 ? matches[1] : matches[0];
+    }
+
+    function chooseCpuMove(pIdx, players, field, brokenSet, level = 'normal', declareOrder = null) {
+      const p = players[pIdx];
+      const hand = Array.isArray(p.hand) ? p.hand : [];
+      if (hand.length === 0) return { card: null, target: null };
+      const activeField = (field || []).filter(c => c && !c.pendingPair);
+      const fieldMonths = new Set(activeField.map(c => c.month));
+
+      if (level === 'weak') {
+        const card = hand.find(c => fieldMonths.has(c.month)) || hand[Math.floor(Math.random() * hand.length)];
+        const matches = activeField.filter(c => c.month === card.month);
+        const target = matches.length > 0 ? matches.reduce((b, cur) => cur.points > b.points ? cur : b, matches[0]) : null;
+        return { card, target };
+      }
+
+      if (level === 'super') {
+        return chooseCpuMoveMonteCarlo(pIdx, players, activeField, brokenSet, declareOrder);
+      }
+
+      if (level === 'normal') {
+        const redBroken = (brokenSet && brokenSet.has('red')) || isTanBrokenInPlayers(players, 'red');
+        const blueBroken = (brokenSet && brokenSet.has('blue')) || isTanBrokenInPlayers(players, 'blue');
+        const effBroken = new Set();
+        if (redBroken) effBroken.add('red');
+        if (blueBroken) effBroken.add('blue');
+        const otherChonRed = players.some((pl, idx) => idx !== pIdx && !pl.folded && !redBroken && (pl.captured || []).filter(c => c.type === 'tan' && c.tanColor === 'red').length >= 2);
+        const otherChonBlue = players.some((pl, idx) => idx !== pIdx && !pl.folded && !blueBroken && (pl.captured || []).filter(c => c.type === 'tan' && c.tanColor === 'blue').length >= 2);
+        const myCap = p.captured || [];
+        const myRedPotential = [...myCap, ...hand].filter(c => getTanColorMonths('red').includes(c.month)).length;
+        const myBluePotential = [...myCap, ...hand].filter(c => getTanColorMonths('blue').includes(c.month)).length;
+
+        let bestCard = hand[0];
+        let bestScore = -Infinity;
+        hand.forEach(card => {
+          const matches = activeField.filter(c => c.month === card.month);
+          let score = 0;
+          if (matches.length > 0) {
+            const takePts = card.points + matches.reduce((s, m) => s + m.points, 0);
+            score += 30 + takePts * 1.4;
+            [card, ...matches].forEach(c => {
+              if (c.type === 'pika') score += 35;
+              if (c.type === 'tan' && c.tanColor === 'red' && !redBroken) score += 28 + (myRedPotential >= 2 ? 16 : 0);
+              if (c.type === 'tan' && c.tanColor === 'blue' && !blueBroken) score += 28 + (myBluePotential >= 2 ? 16 : 0);
+            });
+            if (matches.length === 3) score += 40;
+          } else {
+            score -= card.points * 1.2;
+            if (card.type === 'pika') score -= 45;
+            if (isShadowOfTan(card, 'red', effBroken)) score -= otherChonRed ? 120 : 35;
+            if (isShadowOfTan(card, 'blue', effBroken)) score -= otherChonBlue ? 120 : 35;
+          }
+          if (score > bestScore) { bestScore = score; bestCard = card; }
+        });
+        const bestMatches = activeField.filter(c => c.month === bestCard.month);
+        const target = bestMatches.length > 0 ? bestMatches.reduce((b, cur) => cur.points > b.points ? cur : b, bestMatches[0]) : null;
+        return { card: bestCard, target };
+      }
+
+      // strong: 2枚マッチの合わせ先も含めて個別評価
+      const st = buildPublicCardStats(pIdx, players, activeField, hand, brokenSet);
+      const moves = listLegalCpuMoves(hand, activeField);
+      let bestMove = moves[0];
+      let bestScore = -Infinity;
+      for (let i = 0; i < moves.length; i++) {
+        const mv = moves[i];
+        const sc = evaluateCpuMoveHeuristic(pIdx, players, activeField, mv.card, mv.target, mv.matches, brokenSet, st);
+        if (sc > bestScore) { bestScore = sc; bestMove = mv; }
+      }
+      return { card: bestMove.card, target: bestMove.target };
+    }
+
+    function chooseCpuHandCard(pIdx, players, field, brokenSet, level = 'normal', declareOrder = null) {
+      return chooseCpuMove(pIdx, players, field, brokenSet, level, declareOrder).card;
     }
 
     function humanDeclare(choice) {
@@ -2538,7 +3398,7 @@
       preview.innerHTML = '';
     }
 
-    async function resolveTargetCardForPlay(field, card, source, isCpu) {
+    async function resolveTargetCardForPlay(field, card, source, isCpu, cpuCtx = null) {
       const matches = field.filter(c => !c.pendingPair && c.month === card.month);
       if (matches.length === 3) {
         return { cancelled: false, target: matches[0] };
@@ -2546,6 +3406,12 @@
       if (matches.length === 2 && !isCpu) {
         const chosen = await promptChooseFieldCard(matches, card, source);
         return chosen ? { cancelled: false, target: chosen } : { cancelled: true, target: null };
+      }
+      if (matches.length === 2 && isCpu && cpuCtx) {
+        const chosen = chooseCpuDeckTarget(
+          cpuCtx.pIdx, cpuCtx.players, field, card, matches, cpuCtx.level, cpuCtx.brokenSet, cpuCtx.declareOrder
+        );
+        return { cancelled: false, target: chosen };
       }
       if (matches.length > 0) {
         const best = matches.reduce((b, cur) => cur.points > b.points ? cur : b, matches[0]);
@@ -2684,7 +3550,13 @@
       const p = state.players[pIdx];
       let target = preselectedTarget;
       if (preselectedTarget === undefined) {
-        const pick = await resolveTargetCardForPlay(state.field, card, source, p.isCpu);
+        const pick = await resolveTargetCardForPlay(state.field, card, source, p.isCpu, {
+          pIdx,
+          players: state.players,
+          level: cpuLevel,
+          brokenSet: state.brokenShown,
+          declareOrder: state.declareOrder,
+        });
         if (pick.cancelled) return false;
         target = pick.target;
       }
@@ -2798,8 +3670,8 @@
       if (!p.isCpu || p.hand.length === 0) return;
       setTimeout(() => {
         if (state.phase !== 'play' || state.isAnimating) return;
-        const chosen = chooseCpuHandCard(state.turnIdx, state.players, state.field, state.brokenShown, cpuLevel);
-        if (chosen) playCard(state.turnIdx, chosen, 'hand');
+        const move = chooseCpuMove(state.turnIdx, state.players, state.field, state.brokenShown, cpuLevel, state.declareOrder);
+        if (move && move.card) playCard(state.turnIdx, move.card, 'hand', move.target);
       }, speedMs(650));
     }
 
@@ -3604,7 +4476,7 @@
           <button onclick="openSettingsModal('title')" title="設定" aria-label="設定" class="absolute top-0 right-0 w-8 h-8 flex items-center justify-center rounded-lg bg-stone-800/85 hover:bg-stone-700 border border-amber-200/35 text-base leading-none text-amber-100 shadow">⚙</button>
           <div>
             <h1 class="text-6xl font-black text-amber-300 tracking-widest" style="font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;">八八</h1>
-            <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">Ver 2.2</p>
+            <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">Ver 2.3</p>
             <p class="text-[10px] text-amber-200/80 mt-1">監修：花札を広める会</p>
           </div>
           <div class="space-y-2.5 pt-2">
@@ -3623,10 +4495,10 @@
       const modal = document.getElementById('modal-content');
       const overlay = document.getElementById('modal-overlay');
       const curIdx = getAnimSpeedIndex(animSpeed);
-      const levelButtonsHtml = ['weak', 'normal', 'strong'].map(lv => {
+      const levelButtonsHtml = CPU_LEVELS.map(lv => {
         const active = cpuLevel === lv;
         const activeCls = CPU_LEVEL_ACTIVE_CLASSES[lv];
-        return `<button onclick="setCpuLevel('${lv}', '${returnTarget}')" class="flex-1 py-2 rounded-lg text-xs font-bold border transition ${active ? activeCls : 'bg-black/35 text-amber-100/80 border-white/15 hover:border-amber-300/50'}">${CPU_LEVEL_LABELS[lv]}</button>`;
+        return `<button onclick="setCpuLevel('${lv}', '${returnTarget}')" class="flex-1 py-2 px-1 rounded-lg text-[11px] font-bold border transition whitespace-nowrap ${active ? activeCls : 'bg-black/35 text-amber-100/80 border-white/15 hover:border-amber-300/50'}">${CPU_LEVEL_LABELS[lv]}</button>`;
       }).join('');
       const showNonHostNote = (returnTarget === 'waiting' || (returnTarget === 'game' && online.inGame)) && !online.isHost;
       const soundOnCls = !isMuted
@@ -3757,7 +4629,7 @@
     }
 
     // =========================================================================
-    // 11. オンライン対人戦（Ver 2.2：Firebase Realtime Database）
+    // 11. オンライン対人戦（Ver 2.3：Firebase Realtime Database）
     // =========================================================================
     const firebaseConfig = {
       apiKey: "AIzaSyB6yDZUOeYFn1hRxgsxiief94bPT9izxqg",
@@ -4112,7 +4984,7 @@
               id,
               name: m.name || '名無し',
               ready: !!m.ready,
-              cpuLevel: (m.cpuLevel === 'weak' || m.cpuLevel === 'normal' || m.cpuLevel === 'strong') ? m.cpuLevel : 'normal',
+              cpuLevel: isValidCpuLevel(m.cpuLevel) ? m.cpuLevel : 'normal',
               joinedAt: m.joinedAt || 0,
             }))
             .sort((a, b) => a.joinedAt - b.joinedAt);
@@ -4242,7 +5114,9 @@
         ? 'bg-sky-500/30 text-sky-200 border border-sky-400/50'
         : roomCpuLevel === 'strong'
           ? 'bg-rose-500/30 text-rose-200 border border-rose-400/50'
-          : 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/50';
+          : roomCpuLevel === 'super'
+            ? 'bg-purple-500/30 text-purple-200 border border-purple-400/50'
+            : 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/50';
       const cpuCount = Math.max(0, 4 - list.length);
 
       const humanRowsHtml = list.map((m, i) => `
@@ -4674,7 +5548,12 @@
         }
 
         const drawn = gs.deck.pop();
-        const deckRes = resolveFieldPlacement(gs.field, p.name, drawn, null, gs.fieldRowCols);
+        let deckTarget = null;
+        if (deckMatches.length === 2 && p.isCpu) {
+          const brokenSet = new Set(Array.isArray(gs.brokenShown) ? gs.brokenShown : []);
+          deckTarget = chooseCpuDeckTarget(pIdx, gs.players, gs.field, drawn, deckMatches, cpuLevel, brokenSet, gs.declareOrder);
+        }
+        const deckRes = resolveFieldPlacement(gs.field, p.name, drawn, deckTarget, gs.fieldRowCols);
         commitPendingFieldPlacement(gs, deckRes);
         gs.lastLog = deckRes.logMsg;
         steps.push({
@@ -5013,7 +5892,7 @@
           if (!online.isHost || !latest || latest.phase !== 'declare') return;
           if (latest.declareOrder[latest.declareStep] !== curIdx) return;
           const p = latest.players[curIdx];
-          const shouldFold = decideCpuDeclare(p, latest.field || [], latest.declareStep + 1, cpuLevel);
+          const shouldFold = decideCpuDeclare(p, latest.field || [], latest.declareStep + 1, cpuLevel, latest.declareOrder, latest.players);
           sendOnlineAction({ type: 'declare', choice: shouldFold ? 'fold' : 'go' });
         }, speedMs(650));
       } else if (gs.phase === 'play') {
@@ -5028,9 +5907,14 @@
           const pHand = p && Array.isArray(p.hand) ? p.hand : [];
           if (pHand.length === 0) return;
           const brokenSet = new Set(Array.isArray(latest.brokenShown) ? latest.brokenShown : []);
-          const chosen = chooseCpuHandCard(curIdx, latest.players, latest.field || [], brokenSet, cpuLevel);
-          if (chosen) {
-            hostHandleOnlineAction({ type: 'playCard', clientId: online.clientId, cardId: chosen.id });
+          const move = chooseCpuMove(curIdx, latest.players, latest.field || [], brokenSet, cpuLevel, latest.declareOrder);
+          if (move && move.card) {
+            hostHandleOnlineAction({
+              type: 'playCard',
+              clientId: online.clientId,
+              cardId: move.card.id,
+              targetId: move.target ? move.target.id : null,
+            });
           }
         }, speedMs(650));
       }
