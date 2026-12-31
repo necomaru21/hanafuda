@@ -190,6 +190,10 @@
       box-shadow: 0 0 8px rgba(253, 224, 71, 0.55), 0 3px 8px rgba(0, 0, 0, 0.55);
       z-index: 2;
     }
+    .hana-card.pending-extra-glow {
+      border: 2px solid #fde047;
+      box-shadow: 0 0 10px rgba(250, 204, 21, 0.75);
+    }
     .player-active-glow {
       border-color: #facc15 !important;
       box-shadow: 0 0 12px rgba(250, 204, 21, 0.7), inset 0 0 6px rgba(250, 204, 21, 0.25) !important;
@@ -1282,6 +1286,12 @@
       return html;
     }
 
+    function buildOriFreeModalBodyHtml(oriPlayer) {
+      return `<h2 class="text-base font-extrabold text-amber-300 text-center mb-1">${oriPlayer.name}：「タダおり」</h2>
+        <p class="text-xs text-center text-emerald-200 font-bold mb-2">買い対象なし（支払い・受け取りなし）</p>
+        <p class="text-[11px] text-center text-amber-100/80 mb-3">先手3名が「いく」を宣言したため「おり」となりました。<br>手役および光・赤短・青短（2枚以上）がないため、手札はすべて山札に混ぜられます。</p>`;
+    }
+
     function buildTeyakuRevealCardsHtml(holders) {
       let html = `<h2 class="text-base font-extrabold text-amber-300 text-center mb-3">手役の公開</h2>`;
       holders.forEach(p => {
@@ -1662,8 +1672,18 @@
         };
         const nextField = [];
         field.forEach((c, i) => {
-          if (i === firstIdx) nextField.push(pairObj);
-          else if (!matchIdSet.has(c.id)) nextField.push(c);
+          if (i === firstIdx) {
+            nextField.push(pairObj);
+          } else if (matchIdSet.has(c.id)) {
+            nextField.push({
+              id: `pair-${c.id}`,
+              pendingPair: [c],
+              fieldRow: (c.fieldRow === 0 || c.fieldRow === 1) ? c.fieldRow : 0,
+              fieldCol: Number.isInteger(c.fieldCol) ? c.fieldCol : 0,
+            });
+          } else {
+            nextField.push(c);
+          }
         });
         return {
           nextField,
@@ -1860,6 +1880,14 @@
           return;
         } else {
           setLog(`${oriPlayer.name}は「タダ」でおりました。`);
+          if (!oriPlayer.isCpu) {
+            const modal = document.getElementById('modal-content');
+            modal.innerHTML = buildOriFreeModalBodyHtml(oriPlayer)
+              + `<button onclick="closeModal(); finishOriAndReveal();" class="w-full py-2 rounded-xl bg-amber-400 text-stone-950 font-extrabold text-sm">確認して次へ</button>`;
+            document.getElementById('modal-overlay').classList.remove('hidden');
+            renderAll();
+            return;
+          }
           finishOriAndReveal();
           return;
         }
@@ -2590,19 +2618,16 @@
           targetEl.replaceWith(pairEl);
           if (pendingPairs) pendingPairs.push(pairEl);
 
-          // 3枚マッチ（4枚総取り）の場合は残りの同月2枚を空き枠へ差し替えて位置を維持する
+          // 3枚マッチ（4枚総取り）の場合は残りの同月2枚も発光させたまま獲得アニメ開始まで残す
           if (Array.isArray(step.matchedIds) && step.matchedIds.length > 1) {
             step.matchedIds.forEach(mid => {
               if (mid === step.targetCard.id) return;
               const extraEl = document.querySelector(`#field-area [data-card-id="${mid}"]`);
               if (extraEl) {
-                const emptyEl = document.createElement('div');
-                emptyEl.className = 'field-empty-slot';
-                const er = extraEl.getAttribute('data-row');
-                const ec = extraEl.getAttribute('data-col');
-                if (er !== null) emptyEl.setAttribute('data-row', er);
-                if (ec !== null) emptyEl.setAttribute('data-col', ec);
-                extraEl.replaceWith(emptyEl);
+                extraEl.removeAttribute('data-card-id');
+                extraEl.setAttribute('data-pair-id', `pair-${mid}`);
+                extraEl.classList.add('pending-extra-glow');
+                if (pendingPairs) pendingPairs.push(extraEl);
               }
             });
           }
@@ -3208,11 +3233,15 @@
           if (!c) {
             slotsHtml.push(`<div class="field-empty-slot" data-row="${rowIdx}" data-col="${col}"></div>`);
           } else if (c.pendingPair) {
-            const [base, top] = c.pendingPair;
-            slotsHtml.push(`<div class="pending-pair-slot" data-pair-id="${c.id}" data-row="${rowIdx}" data-col="${col}">
-              <div class="hana-card pair-base ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(base)}"></div>
-              <div class="hana-card pair-top ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(top)}"></div>
-            </div>`);
+            if (c.pendingPair.length === 1) {
+              slotsHtml.push(`<div class="hana-card pending-extra-glow ${spriteFailed ? 'card-fallback' : ''}" data-pair-id="${c.id}" data-row="${rowIdx}" data-col="${col}" style="${cardPosStyle(c.pendingPair[0])}"></div>`);
+            } else {
+              const [base, top] = c.pendingPair;
+              slotsHtml.push(`<div class="pending-pair-slot" data-pair-id="${c.id}" data-row="${rowIdx}" data-col="${col}">
+                <div class="hana-card pair-base ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(base)}"></div>
+                <div class="hana-card pair-top ${spriteFailed ? 'card-fallback' : ''}" style="${cardPosStyle(top)}"></div>
+              </div>`);
+            }
           } else {
             slotsHtml.push(`<div class="hana-card ${spriteFailed ? 'card-fallback' : ''}" data-card-id="${c.id}" data-row="${rowIdx}" data-col="${col}" style="${cardPosStyle(c)}"></div>`);
           }
@@ -4406,8 +4435,14 @@
         const acks = new Set(Array.isArray(next.onlineAcks) ? next.onlineAcks : []);
         acks.add(action.clientId);
         next.onlineAcks = Array.from(acks);
-        const humans = getHumanClientIds(next);
-        if (humans.every(id => acks.has(id))) {
+        const isFree = !!(next.oriInfo && next.oriInfo.isFree);
+        const required = isFree
+          ? (() => {
+              const oriP = next.players[next.oriInfo.oriIdx];
+              return (oriP && !oriP.isCpu && oriP.clientId) ? [oriP.clientId] : [];
+            })()
+          : getHumanClientIds(next);
+        if (required.every(id => acks.has(id))) {
           next.onlineAcks = [];
           next.oriInfo = null;
           hostFinishOriAndReveal(next);
@@ -4559,6 +4594,11 @@
         gs.phase = 'oriBuy';
         gs.onlineAcks = [];
         gs.oriInfo = oriInfo;
+      } else if (!oriPlayer.isCpu) {
+        gs.lastLog = `${oriPlayer.name}は「タダ」でおりました。（確認待ち...）`;
+        gs.phase = 'oriBuy';
+        gs.onlineAcks = [];
+        gs.oriInfo = { oriIdx: gs.declareOrder[3], isFree: true };
       } else {
         gs.lastLog = `${oriPlayer.name}は「タダ」でおりました。`;
         hostFinishOriAndReveal(gs);
@@ -5000,8 +5040,23 @@
       const info = gs.oriInfo;
       const oriPlayer = gs.players[info.oriIdx];
       const acks = Array.isArray(gs.onlineAcks) ? gs.onlineAcks : [];
-      const humans = getHumanClientIds(gs);
       const myAcked = acks.includes(online.clientId);
+
+      if (info.isFree) {
+        // 他人のタダおり時はモーダルを出さず、ログの「確認待ち...」のみで進行を待つ
+        if (info.oriIdx !== online.mySeatIdx) return;
+        let html = buildOriFreeModalBodyHtml(oriPlayer);
+        if (myAcked) {
+          html += `<div class="w-full py-2 rounded-xl bg-stone-700 text-amber-100 font-bold text-xs text-center">進行中...</div>`;
+        } else {
+          html += `<button onclick="sendOnlineAction({ type: 'ackBuy' })" class="w-full py-2 rounded-xl bg-amber-400 text-stone-950 font-extrabold text-sm">確認して次へ</button>`;
+        }
+        document.getElementById('modal-content').innerHTML = html;
+        document.getElementById('modal-overlay').classList.remove('hidden');
+        return;
+      }
+
+      const humans = getHumanClientIds(gs);
       const buyVerb = info.oriIdx === online.mySeatIdx ? '買ってもらう' : '買う';
 
       let html = buildOriBuyModalBodyHtml(oriPlayer, info, buyVerb);
