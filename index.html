@@ -1081,7 +1081,7 @@
 
       if (!isTeyakuCheck) {
         if (kasuCount >= 16) list.push({ name: '素十六', kan: 16 + (kasuCount - 16) });
-        if (isRoundEnd && fPts <= 20) list.push({ name: 'フケ', kan: 20 });
+        if (isRoundEnd && fPts <= 20) list.push({ name: 'フケ', kan: 16 });
       }
       return list;
     }
@@ -1334,7 +1334,7 @@
       }
       const fukeIdx = activeIdxs.find(i => fukePoints(players[i].captured || []) <= 20);
       if (fukeIdx !== undefined) {
-        return { winnerIdx: fukeIdx, dekiList: [{ name: 'フケ', kan: 20 }] };
+        return { winnerIdx: fukeIdx, dekiList: [{ name: 'フケ', kan: 16 }] };
       }
       return { winnerIdx: -1, dekiList: [] };
     }
@@ -1462,8 +1462,15 @@
         const isFukeWinner = summary.winnerIdx === idx && Array.isArray(summary.dekiList) && summary.dekiList.some(d => d.name === 'フケ');
         const ptsLabel = isFukeWinner ? `${pts}点(フケ${fPts}点)` : `${pts}点`;
         const totalRound = p.preDelta + summary.roundDeltas[idx];
-        html += `<tr class="border-b border-white/10">
-          <td class="py-1.5 pr-1 font-semibold whitespace-nowrap">${p.name}<span class="block text-[9px] text-amber-200/75 font-normal">${formatAbsMon(p.startMon)}</span></td>
+        const canViewCapture = !p.folded;
+        const rowAttrs = canViewCapture
+          ? `onclick="openRoundEndCaptureModal(${idx})" class="border-b border-white/10 cursor-pointer hover:bg-white/10 active:bg-white/15 transition"`
+          : `class="border-b border-white/10"`;
+        const oriBadge = p.folded
+          ? `<span class="px-1 rounded bg-stone-700/90 text-stone-300 border border-stone-500/50 text-[9px] font-bold ml-1 align-middle">おり</span>`
+          : '';
+        html += `<tr ${rowAttrs}>
+          <td class="py-1.5 pr-1 font-semibold whitespace-nowrap">${p.name}${oriBadge}<span class="block text-[9px] text-amber-200/75 font-normal">${formatAbsMon(p.startMon)}</span></td>
           <td class="py-1.5 px-1 text-right whitespace-nowrap">${formatMon(p.preDelta)}</td>
           <td class="py-1.5 px-1 text-right whitespace-nowrap">${formatMon(summary.teyakuDeltas[idx])}</td>
           <td class="py-1.5 px-1 text-right whitespace-nowrap">${formatMon(summary.baseDeltas[idx])}<span class="block text-[9px] text-emerald-200/80 font-normal">${ptsLabel}</span></td>
@@ -1836,6 +1843,7 @@
     // 5. 月の開始・配札・「いく／おりる」（1人用モード）
     // =========================================================================
     async function startMonth() {
+      roundEndModalState = null;
       state.phase = 'declare';
       state.pendingCaptures = [];
       state.brokenShown = new Set();
@@ -3748,8 +3756,11 @@
         state.monthNum++;
         html += `<button onclick="closeModal(); startMonth();" class="w-full mt-4 py-2 rounded-xl bg-amber-400 text-stone-950 font-extrabold text-sm">次の月へ</button>`;
       }
+      const overlay = document.getElementById('modal-overlay');
+      roundEndModalState = { isOnline: false, html, players: state.players };
       modal.innerHTML = html;
-      document.getElementById('modal-overlay').classList.remove('hidden');
+      overlay.onclick = null;
+      overlay.classList.remove('hidden');
       if (isBusted) {
         playBustedSound();
       } else if (summary.isDekiyakuEnd) {
@@ -3761,6 +3772,7 @@
     }
 
     function showYearlySummaryModal(isBusted = false) {
+      roundEndModalState = null;
       const fixedNames = state.players.map(p => p.name);
       const pByName = {};
       state.players.forEach(p => { pByName[p.name] = p; });
@@ -4299,17 +4311,61 @@
       area.classList.remove('hidden');
     }
 
-    function openCaptureModal(pIdx) {
-      const p = state.players[pIdx];
+    let roundEndModalState = null;
+
+    function openRoundEndCaptureModal(pIdx) {
+      if (!roundEndModalState) return;
+      if (roundEndModalState.isOnline) {
+        const gs = online.latestGameState;
+        if (!gs || gs.phase !== 'roundEnd' || !Array.isArray(gs.players)) return;
+        roundEndModalState.viewingCaptureIdx = pIdx;
+        openCaptureModal(pIdx, { players: gs.players, returnToRoundEnd: true });
+      } else {
+        openCaptureModal(pIdx, { players: roundEndModalState.players, returnToRoundEnd: true });
+      }
+    }
+
+    function returnToRoundSummaryModal() {
+      if (!roundEndModalState) {
+        closeModal();
+        return;
+      }
+      if (roundEndModalState.isOnline) {
+        roundEndModalState.viewingCaptureIdx = null;
+        const gs = online.latestGameState;
+        if (gs && gs.phase === 'roundEnd' && gs.roundSummary) {
+          showOnlineRoundEndModal(gs);
+        } else {
+          roundEndModalState = null;
+          closeModal();
+        }
+        return;
+      }
+      const modal = document.getElementById('modal-content');
+      const overlay = document.getElementById('modal-overlay');
+      modal.innerHTML = roundEndModalState.html;
+      overlay.onclick = null;
+      overlay.classList.remove('hidden');
+    }
+
+    function openCaptureModal(pIdx, opts = null) {
+      const sourcePlayers = (opts && Array.isArray(opts.players)) ? opts.players : state.players;
+      const p = sourcePlayers[pIdx];
+      if (!p) return;
+      const captured = Array.isArray(p.captured) ? p.captured : [];
+      const returnToRoundEnd = Boolean(opts && opts.returnToRoundEnd);
+      const closeAction = returnToRoundEnd ? returnToRoundSummaryModal : closeModal;
+      const closeFnExpr = returnToRoundEnd ? 'returnToRoundSummaryModal()' : 'closeModal()';
+      const closeLabel = returnToRoundEnd ? '精算へ戻る' : '閉じる';
       const modal = document.getElementById('modal-content');
       const overlay = document.getElementById('modal-overlay');
       const groups = [
-        { key: 'pika', label: 'ピカ', cards: p.captured.filter(c => c.type === 'pika').sort((a, b) => a.month - b.month) },
-        { key: 'tane', label: 'タネ', cards: p.captured.filter(c => c.type === 'tane').sort((a, b) => a.month - b.month) },
-        { key: 'tan',  label: 'タン', cards: p.captured.filter(c => c.type === 'tan').sort((a, b) => a.month - b.month) },
-        { key: 'kasu', label: 'カス', cards: p.captured.filter(c => c.type === 'kasu').sort((a, b) => a.month - b.month || a.col - b.col) },
+        { key: 'pika', label: 'ピカ', cards: captured.filter(c => c.type === 'pika').sort((a, b) => a.month - b.month) },
+        { key: 'tane', label: 'タネ', cards: captured.filter(c => c.type === 'tane').sort((a, b) => a.month - b.month) },
+        { key: 'tan',  label: 'タン', cards: captured.filter(c => c.type === 'tan').sort((a, b) => a.month - b.month) },
+        { key: 'kasu', label: 'カス', cards: captured.filter(c => c.type === 'kasu').sort((a, b) => a.month - b.month || a.col - b.col) },
       ];
-      const cardsHtml = p.captured.length === 0
+      const cardsHtml = captured.length === 0
         ? `<p class="text-xs text-center text-amber-100/70 py-4">まだ取り札はありません</p>`
         : `<div class="grid grid-cols-4 gap-2 items-start justify-items-center pt-1 pb-2">
             ${groups.map(g => {
@@ -4325,12 +4381,12 @@
             }).join('')}
           </div>`;
       modal.innerHTML = `
-        <h2 class="text-sm font-extrabold text-amber-300 text-center mb-2">${p.name} の取り札（${p.captured.length}枚 / ${cardPoints(p.captured)}点）</h2>
+        <h2 class="text-sm font-extrabold text-amber-300 text-center mb-2">${p.name} の取り札（${captured.length}枚 / ${cardPoints(captured)}点）</h2>
         ${cardsHtml}
-        <button onclick="closeModal()" class="w-full mt-3 py-1.5 rounded-xl bg-amber-400 text-stone-950 font-bold text-xs">閉じる</button>
+        <button onclick="${closeFnExpr}" class="w-full mt-3 py-1.5 rounded-xl bg-amber-400 text-stone-950 font-bold text-xs">${closeLabel}</button>
       `;
       overlay.onclick = (e) => {
-        if (e.target === overlay) closeModal();
+        if (e.target === overlay) closeAction();
       };
       overlay.classList.remove('hidden');
     }
@@ -4341,7 +4397,7 @@
         <h2 class="text-sm font-extrabold text-amber-300 text-center mb-2">六高ルール 役一覧</h2>
         <div class="text-[11px] space-y-2 leading-relaxed">
           <div><b class="text-amber-200">【基本】</b>6文＝1貫、初期50貫、12ヶ月戦。基準88点。</div>
-          <div><b class="text-amber-200">【出来役】</b>赤タン(8貫) / 青タン(8貫) / 七タン(8貫) / 四光(12貫) / 五光(16貫) / 素十六(16貫+1貫) / フケ(20貫・20点以下)</div>
+          <div><b class="text-amber-200">【出来役】</b>赤タン(8貫) / 青タン(8貫) / 七タン(8貫) / 四光(12貫) / 五光(16貫) / 素十六(16貫+1貫) / フケ(16貫・20点以下)</div>
           <div><b class="text-amber-200">【手役】</b>赤(3貫) / タン一(4貫) / 十一(4貫) / カラス(5貫・88未満) / ピカ一(5貫) / キンキラ(5貫・88以上) / 三本(3貫) / 手四(6貫) / 喰付(5貫) / 二・二・三(6貫) / 三・三・一(6貫) / ゾロ(出来役貫数)</div>
         </div>
         <button onclick="closeModal()" class="w-full mt-3 py-1.5 rounded-xl bg-amber-400 text-stone-950 font-bold text-xs">閉じる</button>
@@ -4505,7 +4561,7 @@
           <button onclick="openSettingsModal('title')" title="設定" aria-label="設定" class="absolute top-0 right-0 w-8 h-8 flex items-center justify-center rounded-lg bg-stone-800/85 hover:bg-stone-700 border border-amber-200/35 text-base leading-none text-amber-100 shadow">⚙</button>
           <div>
             <h1 class="text-6xl font-black text-amber-300 tracking-widest" style="font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;">八八</h1>
-            <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">Ver 2.32</p>
+            <p class="text-[11px] text-amber-100/70 tracking-wider mt-2">Ver 2.33</p>
             <p class="text-[10px] text-amber-200/80 mt-1">監修：花札を広める会</p>
           </div>
           <div class="space-y-2.5 pt-2">
@@ -4615,6 +4671,7 @@
     }
 
     async function returnToTitle() {
+      roundEndModalState = null;
       cancelDealAnimation();
       cancelActiveFieldChoice();
       stopOnlineTabLock();
@@ -4658,7 +4715,7 @@
     }
 
     // =========================================================================
-    // 11. オンライン対人戦（Ver 2.32：Firebase Realtime Database）
+    // 11. オンライン対人戦（Ver 2.33：Firebase Realtime Database）
     // =========================================================================
     const firebaseConfig = {
       apiKey: "AIzaSyB6yDZUOeYFn1hRxgsxiief94bPT9izxqg",
@@ -5815,7 +5872,18 @@
       document.getElementById('action-area').classList.add('hidden');
       hideCardChoicePreview();
 
-      closeModal();
+      const keepingRoundEndCapture = Boolean(
+        roundEndModalState
+        && roundEndModalState.isOnline
+        && roundEndModalState.viewingCaptureIdx !== null
+        && gs.phase === 'roundEnd'
+        && gs.yearNum === roundEndModalState.yearNum
+        && gs.monthNum === roundEndModalState.monthNum
+      );
+      if (!keepingRoundEndCapture) {
+        roundEndModalState = null;
+        closeModal();
+      }
       renderAll();
       setLog(gs.lastLog || `${state.monthNum}月：対局中`);
 
@@ -5905,7 +5973,9 @@
           scheduleOnlineCpuIfNeeded(gs);
         }
       } else if (gs.phase === 'roundEnd' && gs.roundSummary) {
-        showOnlineRoundEndModal(gs);
+        if (!keepingRoundEndCapture) {
+          showOnlineRoundEndModal(gs);
+        }
       }
     }
 
@@ -6018,8 +6088,16 @@
         html += `<button onclick="sendOnlineAction({ type: 'nextMonth' })" class="w-full mt-4 py-2 rounded-xl bg-amber-400 text-stone-950 font-extrabold text-sm">次の月へ (${acks.length}/${humans.length})</button>`;
       }
 
+      roundEndModalState = {
+        isOnline: true,
+        viewingCaptureIdx: null,
+        yearNum: gs.yearNum,
+        monthNum: gs.monthNum,
+      };
+      const overlay = document.getElementById('modal-overlay');
+      overlay.onclick = null;
       document.getElementById('modal-content').innerHTML = html;
-      document.getElementById('modal-overlay').classList.remove('hidden');
+      overlay.classList.remove('hidden');
 
       const roundKey = `${gs.yearNum}-${gs.monthNum}`;
       if (online.lastSoundRoundKey !== roundKey) {
@@ -6031,6 +6109,7 @@
     }
 
     async function leaveOnlineRoom() {
+      roundEndModalState = null;
       cancelDealAnimation();
       stopOnlineTabLock();
       clearTimeout(online.cpuTimer);
